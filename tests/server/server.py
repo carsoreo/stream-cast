@@ -27,7 +27,7 @@ MODES = {
 
 
 def make_media(folder):
-    """A test picture with a clock and a beep: fMP4 in two sizes, TS with AES-128, DASH and one MP4."""
+    """A test picture with a clock, silent: fMP4 in two sizes, TS with AES-128, DASH and one MP4."""
     done = os.path.join(folder, "done")
     if os.path.exists(done):
         return
@@ -45,7 +45,7 @@ def make_media(folder):
     def run(*args):
         subprocess.run([ffmpeg, "-v", "error", "-y", *args], cwd=folder, check=True, stdin=subprocess.DEVNULL)
 
-    run("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:beep_factor=4:sample_rate=48000", "-t", str(CLIP),
+    run("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", str(CLIP),
         "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-pix_fmt", "yuv420p", "-b:v", "700k", "-g", str(25 * SEGMENT), "-keyint_min", str(25 * SEGMENT),
         "-sc_threshold", "0", "-bf", "0", "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-movflags", "+faststart", "clip.mp4")
     hls = ["-f", "hls", "-hls_time", str(SEGMENT), "-hls_playlist_type", "vod"]
