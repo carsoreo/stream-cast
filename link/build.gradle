@@ -1,0 +1,21 @@
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    // org.json is a part of Android: here only to compile and test, never in an APK.
+    compileOnly 'org.json:json:20240303'
+    testImplementation 'org.json:json:20240303'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+test {
+    // The desktop's HttpURLConnection drops an Origin header without this; Android's sends it.
+    systemProperty 'sun.net.http.allowRestrictedHeaders', 'true'
+    systemProperty 'server.py', rootProject.file('tests/server/server.py').path
+}

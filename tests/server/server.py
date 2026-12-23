@@ -1,0 +1,277 @@
+"""A site with streams that refuse everybody who does not send what the page sent.
+
+    python server.py                       pages on port 8080, streams on 8081
+    python server.py --expires 60          links run out after a minute
+    python server.py --refuse-with 410     what a link that ran out answers
+    python server.py --window 4            segments in the live playlist
+
+Needs ffmpeg once, to make the clip in media/.
+"""
+import argparse, hashlib, hmac, html, http.server, os, secrets, shutil, subprocess, threading, time, urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SEGMENT = 2          # seconds
+CLIP = 60
+KEY = bytes(range(16))
+IV = "0x" + "0123456789abcdef" * 2
+TYPES = {"m3u8": "application/vnd.apple.mpegurl", "mpd": "application/dash+xml", "m4s": "video/iso.segment", "ts": "video/mp2t", "mp4": "video/mp4", "key": "application/octet-stream"}
+MODES = {
+    "live": "Live",
+    "aes": "Live, encrypted (AES-128)",
+    "vod": "Video, HLS",
+    "dash": "Video, DASH",
+    "file": "Video, MP4",
+    "hidden": "Live, address without .m3u8",
+    "bound": "Live, only for the device that opened the page",
+}
+
+
+def make_media(folder):
+    """A test picture with a clock and a beep: fMP4 in two sizes, TS with AES-128, DASH and one MP4."""
+    done = os.path.join(folder, "done")
+    if os.path.exists(done):
+        return
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise SystemExit("ffmpeg is missing: it makes the test clip.")
+    shutil.rmtree(folder, ignore_errors=True)
+    for name in ("360", "180", "aes", "dash"):
+        os.makedirs(os.path.join(folder, name))
+    with open(os.path.join(folder, "aes.bin"), "wb") as f:
+        f.write(KEY)
+    with open(os.path.join(folder, "aes.txt"), "w", newline="\n") as f:
+        f.write("enc.key\naes.bin\n" + IV[2:] + "\n")
+
+    def run(*args):
+        subprocess.run([ffmpeg, "-v", "error", "-y", *args], cwd=folder, check=True, stdin=subprocess.DEVNULL)
+
+    run("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi", "-i", "sine=frequency=440:beep_factor=4:sample_rate=48000", "-t", str(CLIP),
+        "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-pix_fmt", "yuv420p", "-b:v", "700k", "-g", str(25 * SEGMENT), "-keyint_min", str(25 * SEGMENT),
+        "-sc_threshold", "0", "-bf", "0", "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-movflags", "+faststart", "clip.mp4")
+    hls = ["-f", "hls", "-hls_time", str(SEGMENT), "-hls_playlist_type", "vod"]
+    fmp4 = [*hls, "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4"]
+    run("-i", "clip.mp4", "-c", "copy", *fmp4, "-hls_segment_filename", "360/%d.m4s", "360/list.m3u8")
+    run("-i", "clip.mp4", "-vf", "scale=320:180", "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-b:v", "200k", "-g", str(25 * SEGMENT), "-keyint_min", str(25 * SEGMENT),
+        "-sc_threshold", "0", "-bf", "0", "-c:a", "copy", *fmp4, "-hls_segment_filename", "180/%d.m4s", "180/list.m3u8")
+    run("-i", "clip.mp4", "-c", "copy", *hls, "-hls_key_info_file", "aes.txt", "-hls_segment_filename", "aes/%d.ts", "aes/list.m3u8")
+    run("-i", "clip.mp4", "-c", "copy", "-f", "dash", "-seg_duration", str(SEGMENT), "dash/list.mpd")
+    open(done, "w").close()
+
+
+class Site:
+    """Who may watch what, and until when. Knows nothing about HTTP."""
+
+    def __init__(self, media, expires=120, refuse_with=403, window=6, page_port=8080, clock=time.time):
+        self.media, self.expires, self.refuse_with, self.window, self.page_port, self.clock = media, expires, refuse_with, window, page_port, clock
+        self.secret = secrets.token_bytes(16)
+        self.visitors = {}          # cookie -> (User-Agent, address)
+        self.count = CLIP // SEGMENT
+        self.start = clock() - 1000 * SEGMENT
+
+    def visit(self, cookie, agent, address):
+        if cookie not in self.visitors:
+            cookie = secrets.token_hex(8)
+        self.visitors[cookie] = (agent, address)
+        return cookie
+
+    def sign(self, cookie, mode, until):
+        return hmac.new(self.secret, f"{cookie} {mode} {until}".encode(), hashlib.sha256).hexdigest()[:24]
+
+    def link(self, cookie, mode):
+        until = int((self.clock() + self.expires) * 1000)
+        name = {"file": "clip.mp4", "dash": "dash/list.mpd", "hidden": "watch"}.get(mode, "master.m3u8")
+        return f"/s/{until}-{self.sign(cookie, mode, until)}/{mode}/{name}"
+
+    def refusal(self, token, mode, headers, address):
+        """Why this request is refused, as (status, word), or None."""
+        cookies = dict(p.strip().split("=", 1) for p in headers.get("Cookie", "").split(";") if "=" in p)
+        cookie = cookies.get("seat", "")
+        page = f"http://{headers.get('Host', '').rsplit(':', 1)[0]}:{self.page_port}"
+        if cookie not in self.visitors:
+            return 403, "cookie"
+        if headers.get("User-Agent") != self.visitors[cookie][0]:
+            return 403, "user-agent"
+        if not headers.get("Referer", "").startswith(page + "/"):
+            return 403, "referer"
+        if mode != "file" and headers.get("Origin") != page:          # a video tag sends none for a plain file
+            return 403, "origin"
+        if mode == "bound" and address != self.visitors[cookie][1]:
+            return 403, "address"
+        until, _, signature = token.partition("-")
+        if not until.isdigit() or not hmac.compare_digest(signature, self.sign(cookie, mode, until)):
+            return 403, "signature"
+        if self.clock() * 1000 > int(until):
+            return self.refuse_with, "ran out"
+        return None
+
+    def live(self, folder, extension):
+        """The last few segments of a clip that starts over for ever."""
+        newest = int((self.clock() - self.start) / SEGMENT) - 1
+        first = newest - self.window + 1
+        lines = ["#EXTM3U", "#EXT-X-VERSION:7", f"#EXT-X-TARGETDURATION:{SEGMENT}", f"#EXT-X-MEDIA-SEQUENCE:{first}", f"#EXT-X-DISCONTINUITY-SEQUENCE:{(first - 1) // self.count}"]
+        if folder == "aes":
+            lines.append(f'#EXT-X-KEY:METHOD=AES-128,URI="enc.key",IV={IV}')
+        else:
+            lines.append('#EXT-X-MAP:URI="init.mp4"')
+        for n in range(first, newest + 1):
+            if n % self.count == 0:
+                lines.append("#EXT-X-DISCONTINUITY")
+            lines += [f"#EXTINF:{SEGMENT}.0,", f"{n}.{extension}"]
+        return "\n".join(lines) + "\n"
+
+    def segment(self, name):
+        """The file for a live segment, or None when it is no longer, or not yet, there."""
+        number = name.split(".")[0]
+        newest = int((self.clock() - self.start) / SEGMENT) - 1
+        if not number.isdigit() or not newest - self.window - 3 < int(number) <= newest:
+            return None
+        return f"{int(number) % self.count}.{name.split('.')[1]}"
+
+    def answer(self, mode, path):
+        """(content type, text or file) for a path below a link, or None."""
+        kind = TYPES.get(path.rsplit(".", 1)[-1], "application/octet-stream")
+        if mode == "file":
+            return ("video/mp4", "clip.mp4") if path == "clip.mp4" else None
+        if path == "watch" and mode == "hidden" or path == "master.m3u8":
+            if mode == "aes":
+                lines = ["#EXTM3U", '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', "aes/list.m3u8"]
+            else:
+                lines = ["#EXTM3U", '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', "360/list.m3u8",
+                         '#EXT-X-STREAM-INF:BANDWIDTH=350000,RESOLUTION=320x180,CODECS="avc1.4d400d,mp4a.40.2"', "180/list.m3u8"]
+            return TYPES["m3u8"], "\n".join(lines) + "\n"
+        folder, _, name = path.partition("/")
+        if folder not in ("360", "180", "aes", "dash") or not name or "/" in name or "\\" in name or ".." in name:
+            return None
+        if name == "enc.key":
+            return kind, KEY
+        if folder in ("aes", "dash") or mode == "vod":
+            stored = f"{folder}/{name}"
+            if folder != "aes":
+                return kind, stored
+        if name == "list.m3u8":
+            return kind, self.live(folder, "ts" if folder == "aes" else "m4s")
+        if name == "init.mp4":
+            return kind, f"{folder}/init.mp4"
+        stored = self.segment(name) if "." in name else None
+        return (kind, f"{folder}/{stored}") if stored else None
+
+
+PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{title}</title>
+<style>body{{background:#0B0D0C;color:#F3F1EA;font:18px sans-serif;margin:24px}}a{{color:#5FD39A;display:block;padding:10px 0}}video{{width:100%;max-width:640px;background:#000;border-radius:12px}}</style>
+<h2>{title}</h2>{body}"""
+
+
+class Pages(http.server.BaseHTTPRequestHandler):
+    site, stream_port, quiet = None, 8081, False
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        mode = path[len("/watch/"):] if path.startswith("/watch/") else None
+        if path == "/":
+            body = "".join(f'<a href="/watch/{m}">{html.escape(t)}</a>' for m, t in MODES.items()) + '<a href="/popups">Pop-ups</a>'
+            self.reply(200, "text/html", PAGE.format(title="Test streams", body=body))
+        elif path == "/player.js":
+            with open(os.path.join(HERE, "player.js"), encoding="utf8") as f:
+                self.reply(200, "text/javascript", f.read())
+        elif path == "/popups":
+            self.reply(200, "text/html", PAGE.format(title="Pop-ups", body="""<a href="/" target="_blank">Link to a new tab</a>
+                <a href="#" onclick="window.open('/?popup');return false">Window by a tap</a><script>setTimeout(function(){window.open('/?by-itself')},1000)</script>"""))
+        elif mode in MODES:
+            cookies = dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p)
+            cookie = self.site.visit(cookies.get("seat"), self.headers.get("User-Agent"), self.client_address[0])
+            host = self.headers.get("Host", "localhost").rsplit(":", 1)[0]
+            link = f"http://{host}:{self.stream_port}{self.site.link(cookie, mode)}"
+            body = f'<video id="v" controls muted autoplay playsinline></video><p id="s"></p><script src="/player.js"></script><script>play({mode!r}, {link!r})</script>'
+            self.reply(200, "text/html", PAGE.format(title=MODES[mode], body=body), {"Set-Cookie": f"seat={cookie}; Path=/; HttpOnly"})
+        else:
+            self.reply(404, "text/plain", "")
+
+    def reply(self, status, kind, body, headers={}):
+        body = body.encode() if isinstance(body, str) else body
+        self.send_response(status)
+        for name, value in {"Content-Type": kind, "Content-Length": len(body), "Cache-Control": "no-store", **headers}.items():
+            self.send_header(name, str(value))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+    def say(self, text):
+        if not self.quiet:
+            print(time.strftime("%H:%M:%S"), self.client_address[0], text, flush=True)
+
+
+class Streams(Pages):
+    def do_GET(self):
+        parts = urllib.parse.unquote(self.path.split("?")[0]).split("/", 4)
+        if len(parts) != 5 or parts[1] != "s":
+            return self.reply(404, "text/plain", "")
+        token, mode, path = parts[2:]
+        cors = {"Access-Control-Allow-Origin": self.headers.get("Origin", "*"), "Access-Control-Allow-Credentials": "true"}
+        refused = self.site.refusal(token, mode, self.headers, self.client_address[0])
+        if refused:
+            self.say(f"{refused[0]} {mode}/{path}: {refused[1]}")
+            return self.reply(refused[0], "text/plain", refused[1], cors)
+        answer = self.site.answer(mode, path)
+        if not answer:
+            self.say(f"404 {mode}/{path}")
+            return self.reply(404, "text/plain", "", cors)
+        kind, what = answer
+        if isinstance(what, str) and not what.startswith("#EXTM3U"):
+            try:
+                with open(os.path.join(self.site.media, what), "rb") as f:
+                    what = f.read()
+            except FileNotFoundError:
+                self.say(f"404 {mode}/{path}")
+                return self.reply(404, "text/plain", "", cors)
+        self.say(f"200 {mode}/{path}")
+        size = len(what)
+        wanted = self.headers.get("Range", "")
+        if wanted.startswith("bytes=") and "," not in wanted and isinstance(what, bytes):
+            first, _, last = wanted[6:].partition("-")
+            begin = int(first) if first else max(0, size - int(last))
+            end = min(int(last), size - 1) if first and last else size - 1
+            if begin >= size:
+                return self.reply(416, "text/plain", "", {**cors, "Content-Range": f"bytes */{size}"})
+            return self.reply(206, kind, what[begin:end + 1], {**cors, "Accept-Ranges": "bytes", "Content-Range": f"bytes {begin}-{end}/{size}"})
+        self.reply(200, kind, what, {**cors, "Accept-Ranges": "bytes"})
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass          # a player that hangs up in the middle of a segment is nothing unusual
+
+
+def serve(site, host="0.0.0.0", page_port=8080, stream_port=8081, quiet=False):
+    """Starts both servers in threads and returns them."""
+    streams = Server((host, stream_port), type("S", (Streams,), {"site": site, "quiet": quiet}))
+    pages = Server((host, page_port), type("P", (Pages,), {"site": site, "stream_port": streams.server_port, "quiet": quiet}))
+    site.page_port = pages.server_port
+    for server in (streams, pages):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    return pages, streams
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8080, help="pages; streams are on the next one")
+    p.add_argument("--expires", type=float, default=120, help="seconds")
+    p.add_argument("--refuse-with", type=int, default=403, choices=(401, 403, 404, 410))
+    p.add_argument("--window", type=int, default=6)
+    a = p.parse_args()
+    media = os.path.join(HERE, "media")
+    make_media(media)
+    pages, streams = serve(Site(media, a.expires, a.refuse_with, a.window), a.host, a.port, a.port + 1 if a.port else 0)
+    print(f"Pages on port {pages.server_port}, streams on {streams.server_port}, links last {a.expires:g} s", flush=True)
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

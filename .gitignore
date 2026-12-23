@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+hs_err_pid*.log
+replay_pid*.log
+__pycache__/
+# made by tests/server/server.py with ffmpeg
+tests/server/media/
+.DS_Store

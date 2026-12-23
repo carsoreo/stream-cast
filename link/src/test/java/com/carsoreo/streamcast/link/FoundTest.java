@@ -1,0 +1,83 @@
+package com.carsoreo.streamcast.link;
+
+import org.junit.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+
+public class FoundTest {
+
+    private static final Map<String, String> SENT = Map.of("Referer", "https://page.example/", "User-Agent", "Phone");
+    private final Found found = new Found("app");
+
+    @Test
+    public void onlyStreamsAreOffered() {
+        assertNull(found.request("https://page.example/", SENT, null, 0));
+        assertNull(found.request("https://cdn.example/1.ts", SENT, null, 0));
+        assertNotNull(found.request("https://cdn.example/a.m3u8", SENT, null, 0));
+        assertEquals(1, found.all().size());
+        found.newPage();
+        assertEquals(0, found.all().size());
+    }
+
+    @Test
+    public void theListOfQualitiesComesFirst() {
+        found.request("https://ads.example/spot.mp4", SENT, null, 0);
+        found.request("https://cdn.example/master.m3u8", SENT, null, 1);
+        found.request("https://cdn.example/720/list.m3u8", SENT, null, 2);
+        assertEquals("https://cdn.example/master.m3u8", found.all().get(0).url);
+        found.answer("https://cdn.example/720/list.m3u8", null, "media");
+        found.request("https://cdn.example/other.m3u8", SENT, null, 3);
+        found.answer("https://cdn.example/other.m3u8", null, "master");
+        assertEquals("https://cdn.example/other.m3u8", found.all().get(0).url);
+        assertEquals("https://ads.example/spot.mp4", found.all().get(3).url);
+    }
+
+    @Test
+    public void aNewTokenTakesThePlaceOfTheOld() {
+        found.request("https://cdn.example/a.m3u8?t=1", SENT, null, 10);
+        found.request("https://cdn.example/a.m3u8?t=2", SENT, null, 20);
+        assertEquals(1, found.all().size());
+        assertEquals("https://cdn.example/a.m3u8?t=2", found.all().get(0).url);
+        assertEquals(20, found.all().get(0).at);
+    }
+
+    @Test
+    public void byContentTypeAndOnlyWhatWasReallyAskedFor() {
+        found.request("https://cdn.example/watch", SENT, "seat=1", 0);
+        assertNull("the page made this one up", found.answer("https://bank.example/a.m3u8", "application/x-mpegurl", "master"));
+        assertNull(found.answer("https://cdn.example/watch", "text/html", ""));
+        Found.Item item = found.answer("https://cdn.example/watch", "text/plain", "media");
+        assertSame(Media.Kind.HLS, item.kind);
+        Stream stream = found.stream(item, "1", "Title");
+        assertEquals("https://page.example", stream.headers.get("Origin"));
+        assertEquals("seat=1", stream.headersFor("https://cdn.example/1.ts").get("Cookie"));
+    }
+
+    @Test
+    public void headersOfEveryHostInvolved() {
+        found.request("https://api.example/me", Map.of("Authorization", "Bearer mail"), "session=1", 0);
+        found.request("https://seg.example/1.ts", SENT, "edge=2", 0);
+        Stream stream = found.stream(found.request("https://cdn.example/a.m3u8", SENT, "seat=1", 0), "1", "");
+        assertEquals("edge=2", stream.headersFor("https://seg.example/2.ts").get("Cookie"));
+        assertFalse("not part of the stream", stream.hosts.containsKey("https://api.example"));
+    }
+
+    @Test
+    public void whatTakesThePlaceOfALinkThatRanOut() {
+        String old = "https://cdn1.example/live/t1/master.m3u8?e=1";
+        found.request("https://ads.example/spot.mp4", SENT, null, 0);
+        found.request("https://ads.example/ad.m3u8", SENT, null, 0);
+        assertNull(Found.successor(old, Media.Kind.HLS, found.all()));
+        found.request("https://cdn1.example/live/t2/720.m3u8", SENT, null, 0);
+        found.request("https://cdn2.example/live/t2/master.m3u8", SENT, null, 0);
+        assertEquals("https://cdn2.example/live/t2/master.m3u8", Found.successor(old, Media.Kind.HLS, found.all()).url);
+        assertNull(Found.successor(old, Media.Kind.DASH, List.of()));
+    }
+}

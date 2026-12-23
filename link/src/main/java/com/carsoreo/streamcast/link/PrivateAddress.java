@@ -1,0 +1,53 @@
+package com.carsoreo.streamcast.link;
+
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** The home network, and nothing outside it. */
+public final class PrivateAddress {
+
+    private static final Pattern IPV4 = Pattern.compile("(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})");
+    private static final Pattern HOST_PORT = Pattern.compile("(\\d+\\.\\d+\\.\\d+\\.\\d+|\\[[0-9A-Fa-f:.]+(?:%\\w+)?])(?::(\\d{1,5}))?");
+
+    private PrivateAddress() {
+    }
+
+    public static boolean ok(InetAddress address) {
+        if (address == null || address.isAnyLocalAddress() || address.isMulticastAddress()) return false;
+        if (address.isLoopbackAddress() || address.isLinkLocalAddress()) return true;
+        // For IPv6, "site local" is the old fec0::/10; what is in use is fc00::/7.
+        if (address instanceof Inet6Address) return (address.getAddress()[0] & 0xfe) == 0xfc;
+        return address.isSiteLocalAddress();
+    }
+
+    /** "192.168.1.50", with or without a port, http:// and a slash: made "192.168.1.50:47810". Null when it is not on a home network. */
+    public static String clean(String typed, int usualPort) {
+        if (typed == null) return null;
+        String text = typed.trim().replaceFirst("(?i)^http://", "").replaceFirst("/+$", "");
+        Matcher m = HOST_PORT.matcher(text);
+        if (!m.matches()) return null;
+        int port = m.group(2) == null ? usualPort : Integer.parseInt(m.group(2));
+        return port > 0 && port < 65_536 && ok(literal(m.group(1))) ? m.group(1) + ":" + port : null;
+    }
+
+    /** A page that lets its own name point to the TV would send that name as the host. */
+    static boolean isHostHeader(String host) {
+        return clean(host, 80) != null;
+    }
+
+    /** Never asks a name server. Null when it is a name and not a number. */
+    static InetAddress literal(String text) {
+        try {
+            if (text.startsWith("[")) return InetAddress.getByName(text);
+            Matcher m = IPV4.matcher(text);
+            if (!m.matches()) return null;
+            for (int i = 1; i <= 4; i++) if (Integer.parseInt(m.group(i)) > 255) return null;
+            return InetAddress.getByName(text);
+        } catch (UnknownHostException e) {
+            return null;
+        }
+    }
+}
