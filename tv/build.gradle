@@ -23,6 +23,17 @@ android {
         }
     }
 
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                systemProperty 'server.py', rootProject.file('tests/server/server.py').path
+                systemProperty 'sun.net.http.allowRestrictedHeaders', 'true'
+                maxHeapSize = '2g'
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -36,4 +47,10 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer-hls:$media3"
     implementation "androidx.media3:media3-exoplayer-dash:$media3"
     implementation "androidx.media3:media3-ui:$media3"
+
+    // The real player against the test server, without a device.
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.13'
+    testImplementation "androidx.media3:media3-test-utils:$media3"
+    testImplementation "androidx.media3:media3-test-utils-robolectric:$media3"
 }

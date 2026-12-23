@@ -103,6 +103,30 @@ public class ProtocolTest {
     }
 
     @Test
+    public void anotherDeviceCannotPoseAsTheTv() throws Exception {
+        paired();
+        List<String> seen = new CopyOnWriteArrayList<>();
+        try (HttpServer impostor = new HttpServer(new InetSocketAddress("127.0.0.1", 0), (request, reply) -> {
+            seen.add(request.target + request.headers);
+            reply.send(200, "application/json", "{\"app\":\"stream-cast\",\"id\":\"tv1\",\"paired\":true,\"proofs\":[\"x\"]}".getBytes(StandardCharsets.UTF_8));
+        })) {
+            assertFalse(new TvLink("127.0.0.1:" + impostor.port(), "the token").hello().getBoolean("paired"));
+            assertFalse(seen.toString(), seen.toString().contains("the token"));
+        }
+    }
+
+    @Test
+    public void nestedJsonDoesNotEndTheApp() throws Exception {
+        for (int size : new int[]{900, 400_000}) {
+            HttpURLConnection c = (HttpURLConnection) new URL("http://" + address + "/pair").openConnection();
+            c.setDoOutput(true);
+            c.getOutputStream().write(("{\"a\":" + "[".repeat(size)).getBytes(StandardCharsets.US_ASCII));
+            assertTrue(c.getResponseCode() >= 400);
+        }
+        assertEquals("tv1", new TvLink(address, null).hello().getString("id"));
+    }
+
+    @Test
     public void aWrongCode() throws Exception {
         TvLink phone = new TvLink(address, null);
         phone.startPairing();
@@ -153,7 +177,7 @@ public class ProtocolTest {
 
     @Test
     public void brokenRequests() throws Exception {
-        for (String text : new String[]{"nonsense\r\n\r\n", "GET /hello\r\n\r\n", "POST /pair HTTP/1.1\r\nContent-Length: 99999999\r\n\r\n", "POST /pair HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
+        for (String text : new String[]{"\r\n\r\n", "nonsense\r\n\r\n", "GET /hello\r\n\r\n", "POST /pair HTTP/1.1\r\nContent-Length: 99999999\r\n\r\n", "POST /pair HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
                 "POST /pair HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 3\r\n\r\n{{{", "GET /" + "a".repeat(40_000) + " HTTP/1.1\r\n\r\n"}) {
             try (Socket socket = new Socket("127.0.0.1", server.port())) {
                 OutputStream out = socket.getOutputStream();

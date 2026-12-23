@@ -1,0 +1,43 @@
+package com.carsoreo.streamcast.phone;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** The TVs this phone is paired with, and the last page. */
+final class Store {
+
+    private final SharedPreferences preferences;
+
+    Store(Context context) {
+        preferences = context.getSharedPreferences("phone", Context.MODE_PRIVATE);
+    }
+
+    /** Null when not paired. */
+    String token(String tv) {
+        return preferences.getString("token " + tv, null);
+    }
+
+    void paired(String tv, String token) {
+        preferences.edit().putString("token " + tv, token).apply();
+    }
+
+    void used(String tv, String address) {
+        preferences.edit().putString("last tv", tv).putString("last address", address).apply();
+    }
+
+    String lastTv() {
+        return preferences.getString("last tv", null);
+    }
+
+    String lastAddress() {
+        return preferences.getString("last address", null);
+    }
+
+    String page() {
+        return preferences.getString("page", null);
+    }
+
+    void page(String url) {
+        preferences.edit().putString("page", url).apply();
+    }
+}

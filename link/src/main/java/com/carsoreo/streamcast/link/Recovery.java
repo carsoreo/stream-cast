@@ -31,9 +31,12 @@ public final class Recovery {
         return status == 401 || status == 403 || status == 404 || status == 410 ? Problem.REFUSED : Problem.NETWORK;
     }
 
-    /** @param playedMs how long this link has played */
-    public Step next(Problem problem, long playedMs) {
-        if (playedMs >= STEADY_MS) steady();
+    /**
+     * @param playedMs how long this link has played
+     * @param steadyMs how long it has played since the last error
+     */
+    public Step next(Problem problem, long playedMs, long steadyMs) {
+        if (steadyMs >= STEADY_MS) retries = asks = toLive = 0;
         switch (problem) {
             case BEHIND_LIVE:
                 return ++toLive <= 5 ? Step.TO_LIVE : Step.GIVE_UP;
@@ -50,17 +53,13 @@ public final class Recovery {
         }
     }
 
-    public void steady() {
-        retries = asks = toLive = 0;
-    }
-
     /** Before a retry: 1, 2, 4 and then 8 seconds, about a minute and a half in all. */
     public long waitMs() {
         return 1_000L << Math.min(Math.max(retries - 1, 0), 3);
     }
 
     /** A live stream that has fallen behind on its own, not by a pause or by going back. */
-    public static boolean tooFarBehind(long offsetMs, long targetMs, boolean onPurpose) {
-        return !onPurpose && offsetMs > targetMs + 30_000;
+    public static boolean tooFarBehind(long behindMs, boolean onPurpose) {
+        return !onPurpose && behindMs > 30_000;
     }
 }

@@ -40,6 +40,18 @@ public class FoundTest {
     }
 
     @Test
+    public void partsOfAStreamAreNotListed() {
+        found.request("https://cdn.example/watch", SENT, null, 0);
+        found.answer("https://cdn.example/watch", "application/x-mpegurl", "master");
+        found.request("https://cdn.example/720/list.m3u8", SENT, null, 1);
+        found.answer("https://cdn.example/720/list.m3u8", null, "media");
+        found.request("https://cdn.example/720/init.mp4", SENT, null, 2);
+        assertEquals(1, found.all().size());
+        found.request("https://files.example/film.mp4", SENT, null, 3);
+        assertEquals(2, found.all().size());
+    }
+
+    @Test
     public void aNewTokenTakesThePlaceOfTheOld() {
         found.request("https://cdn.example/a.m3u8?t=1", SENT, null, 10);
         found.request("https://cdn.example/a.m3u8?t=2", SENT, null, 20);

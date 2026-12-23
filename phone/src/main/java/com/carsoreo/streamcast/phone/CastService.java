@@ -1,0 +1,179 @@
+package com.carsoreo.streamcast.phone;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.drawable.Icon;
+import android.os.Build;
+import android.os.IBinder;
+import android.widget.Toast;
+
+import com.carsoreo.streamcast.link.Stream;
+import com.carsoreo.streamcast.link.TvLink;
+
+/** Keeps the session going while the phone's screen is off, with a small remote in the notification. */
+public final class CastService extends Service implements Session.Listener {
+
+    private static final int NOTIFICATION = 1;
+    private static final String CHANNEL = "tv";
+
+    private static final class Order {
+        TvLink tv;
+        Stream stream;
+        long linkAt;
+        String page;
+    }
+
+    // One process, one main thread: the activity and the service hand things over here.
+    private static Order order;
+    private static Session session;
+    private static Runnable watcher;
+
+    private String shown;
+
+    /** What is on the TV now, or null. */
+    static Session session() {
+        return session;
+    }
+
+    /** Is told when something changes. */
+    static void watch(Runnable changed) {
+        watcher = changed;
+    }
+
+    /** @param linkAt when the page asked for the link */
+    static void play(Context context, TvLink tv, Stream stream, long linkAt, String page) {
+        order = new Order();
+        order.tv = tv;
+        order.stream = stream;
+        order.linkAt = linkAt;
+        order.page = page;
+        try {
+            context.startForegroundService(new Intent(context, CastService.class));
+        } catch (IllegalStateException e) {
+            order = null;          // the app is no longer on the screen: Android 12 and newer allow no start from there
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        NotificationChannel channel = new NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW);
+        channel.setShowBadge(false);
+        getSystemService(NotificationManager.class).createNotificationChannel(channel);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int id) {
+        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        else startForeground(NOTIFICATION, notification());
+        if (order != null) {
+            Order next = order;
+            order = null;
+            Session before = session;
+            session = null;
+            if (before != null) before.end();
+            session = new Session(this, next.tv, next.stream, next.linkAt, next.page, this);
+            changed();
+        } else if (session == null) {
+            stopSelf();
+        } else if (intent != null && intent.getAction() != null) {
+            if (intent.getAction().equals("stop")) session.stop();
+            else session.command(intent.getAction(), 0);
+        }
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public void changed() {
+        String now = session == null ? "" : session.title() + words(this, session) + session.field("state");
+        if (!now.equals(shown)) {
+            shown = now;
+            getSystemService(NotificationManager.class).notify(NOTIFICATION, notification());
+        }
+        if (watcher != null) watcher.run();
+    }
+
+    @Override
+    public void notSent() {
+        Toast.makeText(this, R.string.no_tv, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void ended() {
+        if (session != null) {
+            session = null;
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+        }
+        if (watcher != null) watcher.run();
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (session != null) session.end();
+    }
+
+    /** One or two words for what the TV is doing. */
+    static String words(Context context, Session session) {
+        if (session.lost) return context.getString(R.string.lost);
+        if (session.refreshing()) return context.getString(R.string.new_link);
+        if (session.state == null) return context.getString(R.string.connecting);
+        String text;
+        switch (session.field("state")) {
+            case "playing":
+                long behind = session.state.optLong("behindMs");
+                boolean live = session.state.optBoolean("live");
+                text = !live ? context.getString(R.string.playing) : behind < 10_000 ? context.getString(R.string.live) : context.getString(R.string.behind, clock(behind));
+                break;
+            case "paused":
+                text = context.getString(R.string.paused);
+                break;
+            case "error":
+                return session.noLink ? context.getString(R.string.open_page) : session.field("error");
+            default:
+                text = context.getString(R.string.sent);
+        }
+        return session.state.optBoolean("relayed") ? text + "  ·  " + context.getString(R.string.by_phone) : text;
+    }
+
+    static String clock(long ms) {
+        long s = ms / 1_000;
+        return s < 3_600 ? String.format(java.util.Locale.ROOT, "%d:%02d", s / 60, s % 60) : String.format(java.util.Locale.ROOT, "%d:%02d:%02d", s / 3_600, s / 60 % 60, s % 60);
+    }
+
+    private Notification notification() {
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_cast)
+                .setColor(getColor(R.color.accent))
+                .setContentTitle(session == null ? getString(R.string.app_name) : session.title())
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
+        if (session != null) {
+            builder.setContentText(words(this, session));
+            boolean paused = session.field("state").equals("paused");
+            builder.addAction(action(paused ? "resume" : "pause", paused ? R.string.resume : R.string.pause));
+            if (session.state != null && session.state.optBoolean("live")) builder.addAction(action("live", R.string.to_live));
+            builder.addAction(action("stop", R.string.stop));
+        }
+        return builder.build();
+    }
+
+    private Notification.Action action(String what, int text) {
+        Intent intent = new Intent(this, CastService.class).setAction(what);
+        PendingIntent pending = PendingIntent.getForegroundService(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Action.Builder((Icon) null, getString(text), pending).build();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}

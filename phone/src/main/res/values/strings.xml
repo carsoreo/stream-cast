@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Stream Cast</string>
+    <string name="address_hint">Address or search</string>
+    <string name="back">Back</string>
+    <string name="reload">Reload</string>
+    <string name="play_on_tv">Play on TV</string>
+    <string name="found">%d found</string>
+    <string name="streams">Streams</string>
+    <string name="popup_blocked">Pop-up blocked</string>
+    <string name="open">Open</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="choose_tv">TV</string>
+    <string name="searching">Searching…</string>
+    <string name="by_address">IP address</string>
+    <string name="code">Code on the TV</string>
+    <string name="wrong_code">Wrong code</string>
+    <string name="code_wait">Too many tries. Wait a minute.</string>
+    <string name="no_address">Not an address at home</string>
+    <string name="no_tv">TV not reachable</string>
+    <string name="connecting">Connecting…</string>
+    <string name="sent">Loading</string>
+    <string name="playing">Playing</string>
+    <string name="live">Live</string>
+    <string name="behind">Live −%s</string>
+    <string name="paused">Paused</string>
+    <string name="new_link">New link…</string>
+    <string name="by_phone">Through the phone</string>
+    <string name="lost">TV not reachable</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Play</string>
+    <string name="stop">Stop</string>
+    <string name="to_live">Live</string>
+    <string name="channel">On the TV</string>
+    <string name="open_page">No new link. Open the page again.</string>
+    <string name="home">Home</string>
+</resources>

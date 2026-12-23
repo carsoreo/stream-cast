@@ -160,8 +160,8 @@ public final class HttpServer implements Closeable {
             } catch (RuntimeException e) {
                 if (!reply.started) reply.send(500, "text/plain", new byte[0]);
             }
-        } catch (IOException e) {
-            // The other side went away.
+        } catch (IOException | RuntimeException e) {
+            // The other side went away, or sent nonsense: on Android, an exception that gets out of here ends the app.
         } finally {
             close(client);
         }
@@ -179,6 +179,7 @@ public final class HttpServer implements Closeable {
             bytes.write(b);
         }
         String[] lines = new String(bytes.toByteArray(), StandardCharsets.ISO_8859_1).split("\r?\n");
+        if (lines.length == 0) return null;
         String[] first = lines[0].split(" ");
         if (first.length != 3 || !first[1].startsWith("/")) return null;
         Request request = new Request();

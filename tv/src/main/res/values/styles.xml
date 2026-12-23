@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Tv" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">@color/accent_text</item>
+        <item name="android:fontFamily">@font/forest_inter_regular</item>
+        <item name="android:textColor">@color/text</item>
+    </style>
+
+    <style name="Text">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">@font/forest_inter_regular</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">18sp</item>
+    </style>
+
+    <style name="Text.Quiet">
+        <item name="android:textColor">@color/text_quiet</item>
+    </style>
+
+    <style name="Text.Bold">
+        <item name="android:fontFamily">@font/forest_inter_bold</item>
+    </style>
+</resources>

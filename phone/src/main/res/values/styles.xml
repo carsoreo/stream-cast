@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Phone" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:statusBarColor">@color/page</item>
+        <item name="android:navigationBarColor">@color/page</item>
+        <item name="android:colorAccent">@color/accent_text</item>
+        <item name="android:fontFamily">@font/forest_inter_regular</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:alertDialogTheme">@style/Theme.Phone.Dialog</item>
+    </style>
+
+    <style name="Theme.Phone.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog</item>
+        <item name="android:colorAccent">@color/accent_text</item>
+        <item name="android:fontFamily">@font/forest_inter_regular</item>
+        <item name="android:textColorPrimary">@color/text</item>
+    </style>
+
+    <style name="Text">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">@font/forest_inter_regular</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <style name="Text.Quiet">
+        <item name="android:textColor">@color/text_quiet</item>
+    </style>
+
+    <style name="Text.Bold">
+        <item name="android:fontFamily">@font/forest_inter_bold</item>
+    </style>
+
+    <style name="Button">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">@drawable/button_quiet</item>
+        <item name="android:fontFamily">@font/forest_inter_bold</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="Button.Accent">
+        <item name="android:background">@drawable/button_accent</item>
+    </style>
+
+    <style name="Icon">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+        <item name="android:scaleType">center</item>
+    </style>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">#0B0D0C</color>
+    <color name="panel">#171918</color>
+    <color name="panel_high">#232625</color>
+    <color name="text">#F3F1EA</color>
+    <color name="text_quiet">#A6A8A2</color>
+    <color name="accent">#187542</color>
+    <color name="accent_text">#5FD39A</color>
+    <color name="error_text">#F0A08C</color>
+    <color name="scrim">#CC0B0D0C</color>
+</resources>

@@ -24,42 +24,42 @@ public class DecisionsTest {
     public void networkErrorsAreTriedAgainForAWhile() {
         long waited = 0;
         int tries = 0;
-        while (tv.next(Problem.NETWORK, 0) == Step.RETRY) {
+        while (tv.next(Problem.NETWORK, 0, 0) == Step.RETRY) {
             waited += tv.waitMs();
             tries++;
         }
         assertEquals(12, tries);
         assertEquals(1 + 2 + 4 + 9 * 8, waited / 1_000);
-        assertEquals("after steady playing they start over", Step.RETRY, tv.next(Problem.NETWORK, Recovery.STEADY_MS));
+        assertEquals("after steady playing they start over", Step.RETRY, tv.next(Problem.NETWORK, Recovery.STEADY_MS, Recovery.STEADY_MS));
         assertEquals(1_000, tv.waitMs());
     }
 
     @Test
     public void aRefusedLinkIsForThePhone() {
-        for (int i = 0; i < 4; i++) assertEquals(Step.ASK_PHONE, tv.next(Problem.REFUSED, 100));
-        assertEquals(Step.GIVE_UP, tv.next(Problem.REFUSED, 100));
-        for (int i = 0; i < 50; i++) assertEquals("for hours", Step.ASK_PHONE, tv.next(Problem.REFUSED, 60_000));
+        for (int i = 0; i < 4; i++) assertEquals(Step.ASK_PHONE, tv.next(Problem.REFUSED, 100, 100));
+        assertEquals(Step.GIVE_UP, tv.next(Problem.REFUSED, 100, 100));
+        for (int i = 0; i < 50; i++) assertEquals("for hours", Step.ASK_PHONE, tv.next(Problem.REFUSED, 60_000, 60_000));
     }
 
     @Test
     public void aPageInsteadOfAVideo() {
-        assertEquals(Step.GIVE_UP, tv.next(Problem.NOT_VIDEO, 0));
-        assertEquals(Step.ASK_PHONE, tv.next(Problem.NOT_VIDEO, 60_000));
+        assertEquals(Step.GIVE_UP, tv.next(Problem.NOT_VIDEO, 0, 0));
+        assertEquals(Step.ASK_PHONE, tv.next(Problem.NOT_VIDEO, 60_000, 60_000));
     }
 
     @Test
     public void theRest() {
-        assertEquals(Step.TO_LIVE, tv.next(Problem.BEHIND_LIVE, 0));
-        assertEquals(Step.GIVE_UP, tv.next(Problem.FORMAT, 60_000));
-        assertEquals(Step.GIVE_UP, tv.next(Problem.PROTECTED, 0));
-        assertEquals(Step.RETRY, tv.next(Problem.OTHER, 0));
+        assertEquals(Step.TO_LIVE, tv.next(Problem.BEHIND_LIVE, 0, 0));
+        assertEquals(Step.GIVE_UP, tv.next(Problem.FORMAT, 60_000, 60_000));
+        assertEquals(Step.GIVE_UP, tv.next(Problem.PROTECTED, 0, 0));
+        assertEquals(Step.RETRY, tv.next(Problem.OTHER, 0, 0));
     }
 
     @Test
     public void behindOnPurposeOrNot() {
-        assertTrue(Recovery.tooFarBehind(60_000, 10_000, false));
-        assertFalse(Recovery.tooFarBehind(60_000, 10_000, true));
-        assertFalse(Recovery.tooFarBehind(30_000, 10_000, false));
+        assertTrue(Recovery.tooFarBehind(40_000, false));
+        assertFalse(Recovery.tooFarBehind(40_000, true));
+        assertFalse(Recovery.tooFarBehind(20_000, false));
     }
 
     @Test

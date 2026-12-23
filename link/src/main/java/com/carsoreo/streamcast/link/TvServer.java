@@ -1,5 +1,6 @@
 package com.carsoreo.streamcast.link;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -25,7 +26,10 @@ public final class TvServer implements Closeable {
 
     public static final int PORT = 47810;
     public static final int PROTOCOL = 1;
+    /** For mDNS */
+    public static final String SERVICE_TYPE = "_streamcast._tcp.";
     private static final long LONGEST_WAIT_MS = 25_000;
+    private static final int LARGEST_FROM_STRANGERS = 1_000;
 
     private final HttpServer server;
     private final String id;
@@ -59,20 +63,25 @@ public final class TvServer implements Closeable {
             refuse(reply, 403, "browser");
             return;
         }
+        String authorization = request.headers.getOrDefault("Authorization", "");
+        boolean paired = authorization.startsWith("Bearer ") && pairing.knows(authorization.substring(7));
+        if (!paired && request.body.length > LARGEST_FROM_STRANGERS) {
+            refuse(reply, 403, "pair");
+            return;
+        }
         JSONObject body;
         try {
             body = request.body.length == 0 ? new JSONObject() : new JSONObject(new String(request.body, StandardCharsets.UTF_8));
-        } catch (JSONException e) {
+        } catch (JSONException | StackOverflowError e) {          // the parser calls itself for every bracket
             refuse(reply, 400, "json");
             return;
         }
-        String authorization = request.headers.getOrDefault("Authorization", "");
-        boolean paired = authorization.startsWith("Bearer ") && pairing.knows(authorization.substring(7));
         String route = request.method + " " + request.path();
         long now = System.currentTimeMillis();
         switch (route) {
             case "GET /hello":
-                ok(reply, new JSONObject().put("app", "stream-cast").put("protocol", PROTOCOL).put("id", id).put("name", name).put("paired", paired));
+                ok(reply, new JSONObject().put("app", "stream-cast").put("protocol", PROTOCOL).put("id", id).put("name", name)
+                        .put("proofs", new JSONArray(pairing.proofs(request.query("nonce")))));
                 return;
             case "POST /pair/start":
                 String code = pairing.begin(now);

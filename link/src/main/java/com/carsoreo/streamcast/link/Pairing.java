@@ -1,13 +1,19 @@
 package com.carsoreo.streamcast.link;
 
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /** The TV shows a code, the phone sends it once and gets a token for good. The TV keeps only the tokens' hashes. */
 public final class Pairing {
@@ -82,6 +88,23 @@ public final class Pairing {
         boolean known = false;
         for (String hash : store.load()) known |= same(hash, hash(token));
         return known;
+    }
+
+    /** Shows a phone that this is the TV it was paired with, before the phone sends its token: one for every token known here. */
+    synchronized List<String> proofs(String nonce) {
+        List<String> proofs = new ArrayList<>();
+        if (nonce != null && nonce.matches("[A-Za-z0-9_-]{20,64}")) for (String hash : store.load()) proofs.add(proof(hash, nonce));
+        return proofs;
+    }
+
+    static String proof(String hash, String nonce) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(hash.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(nonce.getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new AssertionError(e);
+        }
     }
 
     public synchronized boolean paired() {

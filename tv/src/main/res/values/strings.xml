@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Stream Cast</string>
+    <string name="ready">Ready</string>
+    <string name="no_network">No network</string>
+    <string name="code">Code</string>
+    <string name="forget">Forget phones</string>
+    <string name="forget_sure">Press again to forget</string>
+    <string name="loading">Loading</string>
+    <string name="paused">Paused</string>
+    <string name="live">Live</string>
+    <string name="behind">Live −%s</string>
+    <string name="to_live">▼  Live</string>
+    <string name="new_link">New link…</string>
+    <string name="again">Trying again…</string>
+    <string name="no_sound">No sound: format not supported</string>
+    <string name="error_format">Format not supported by this TV</string>
+    <string name="error_protected">Protected stream (DRM)</string>
+    <string name="error_not_video">No video at this link</string>
+    <string name="error_refused">Refused by the site (%d)</string>
+    <string name="error_network">Stream not reachable</string>
+    <string name="error_phone">No answer from the phone</string>
+    <string name="error_no_link">No new link. Open the page on the phone.</string>
+    <string name="error_other">Playback failed (%s)</string>
+</resources>

@@ -22,6 +22,11 @@ public class PlaylistTest {
     }
 
     @Test
+    public void aByteOrderMark() {
+        assertEquals("#EXTM3U\n", hls("\uFEFF#EXTM3U"));
+    }
+
+    @Test
     public void addressesInTags() {
         assertEquals("#EXT-X-KEY:METHOD=AES-128,URI=\"[https://a.example/live/k?a,b]\",IV=0x1\n", hls("#EXT-X-KEY:METHOD=AES-128,URI=\"k?a,b\",IV=0x1"));
         assertEquals("#EXT-X-MAP:URI=\"[https://a.example/live/init.mp4]\"\n", hls("#EXT-X-MAP:URI=\"init.mp4\""));

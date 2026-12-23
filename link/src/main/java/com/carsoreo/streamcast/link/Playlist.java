@@ -26,6 +26,7 @@ public final class Playlist {
     /** @param through gets a full web address and returns the one to put in its place */
     public static String rewriteHls(String text, String base, UnaryOperator<String> through) {
         StringBuilder out = new StringBuilder(text.length() * 2);
+        if (text.startsWith("\uFEFF")) text = text.substring(1);
         for (String line : text.split("\r?\n")) {
             String trimmed = line.trim();
             if (trimmed.startsWith("#EXT")) {

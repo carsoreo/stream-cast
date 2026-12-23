@@ -8,6 +8,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.zip.GZIPInputStream;
 
 /** One GET, with the headers chosen anew for every host it is redirected to. */
@@ -52,7 +53,10 @@ public final class Fetch {
             this.status = status;
             this.url = url;
             this.connection = connection;
-            headers = connection.getHeaderFields();
+            headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            for (Map.Entry<String, List<String>> header : connection.getHeaderFields().entrySet()) {
+                if (header.getKey() != null) headers.put(header.getKey(), header.getValue());          // without a name: the status line
+            }
             InputStream in = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
             if (in == null) in = new ByteArrayInputStream(new byte[0]);
             boolean packed = "gzip".equalsIgnoreCase(connection.getContentEncoding());

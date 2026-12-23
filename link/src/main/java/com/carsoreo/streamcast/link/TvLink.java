@@ -1,5 +1,6 @@
 package com.carsoreo.streamcast.link;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -40,11 +41,18 @@ public final class TvLink {
         this.token = token;
     }
 
-    /** With "id", "name" and "paired": whether the TV knows the token. */
+    /** With "id", "name" and "paired": whether this is a TV that knows the token. The token itself is not sent. */
     public JSONObject hello() throws IOException {
-        JSONObject hello = call("GET", "/hello", null, 5_000);
+        String nonce = Pairing.secret();
+        JSONObject hello = call("GET", "/hello?nonce=" + nonce, null, 5_000);
         if (!"stream-cast".equals(hello.optString("app"))) throw new IOException("Not a TV with this app");
-        return hello;
+        JSONArray proofs = hello.optJSONArray("proofs");
+        boolean paired = false;
+        if (token != null && proofs != null) {
+            String right = Pairing.proof(Pairing.hash(token), nonce);
+            for (int i = 0; i < proofs.length(); i++) paired |= Pairing.same(right, proofs.optString(i));
+        }
+        return hello.put("paired", paired);
     }
 
     public void startPairing() throws IOException {
@@ -87,7 +95,7 @@ public final class TvLink {
             connection.setUseCaches(false);
             connection.setConnectTimeout(4_000);
             connection.setReadTimeout(readMs);
-            if (token != null) connection.setRequestProperty("Authorization", "Bearer " + token);
+            if (token != null && !path.startsWith("/hello")) connection.setRequestProperty("Authorization", "Bearer " + token);
             if (body != null) {
                 byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
                 connection.setDoOutput(true);

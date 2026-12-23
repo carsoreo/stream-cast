@@ -1,0 +1,278 @@
+package com.carsoreo.streamcast.phone;
+
+import android.content.Context;
+import android.net.Uri;
+import android.os.Looper;
+import android.webkit.CookieManager;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebViewClient;
+
+import com.carsoreo.streamcast.link.Fetch;
+import com.carsoreo.streamcast.link.Found;
+import com.carsoreo.streamcast.link.Pairing;
+import com.carsoreo.streamcast.link.Stream;
+import com.carsoreo.streamcast.link.TvLink;
+import com.carsoreo.streamcast.link.TvServer;
+import com.carsoreo.streamcast.link.TvState;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.InetSocketAddress;
+import java.net.URL;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+/** The phone's session with a TV's real server and tests/server/server.py. Only the browser is a stand-in: the test asks in its place. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34)
+public class SessionTest implements Session.Listener, TvServer.Tv {
+
+    private static final String AGENT = "Phone/1.0";
+
+    private final TvState state = new TvState();
+    private volatile Stream onTv;
+    private volatile String lastCommand = "";
+    private TvServer server;
+    private TvLink link;
+    private Session session;
+    private boolean ended;
+    private boolean notSent;
+    private Process process;
+    private String pages;
+
+    @Before
+    public void start() throws Exception {
+        File script = new File(System.getProperty("server.py", ""));
+        assumeTrue("no clip: run server.py once", new File(script.getParentFile(), "media/done").exists());
+        try {
+            process = new ProcessBuilder("python", script.getPath(), "--host", "127.0.0.1", "--port", "0").redirectErrorStream(true).start();
+        } catch (IOException e) {
+            assumeTrue("no Python", false);
+        }
+        BufferedReader out = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+        Matcher m = Pattern.compile("Pages on port (\\d+), .*").matcher(out.readLine());
+        assertTrue(m.matches());
+        pages = "http://127.0.0.1:" + m.group(1);
+        Thread drain = new Thread(() -> out.lines().forEach(line -> { }));
+        drain.setDaemon(true);
+        drain.start();
+
+        Pairing pairing = new Pairing(new Pairing.Store() {
+            private Set<String> hashes = new HashSet<>();
+
+            @Override
+            public Set<String> load() {
+                return hashes;
+            }
+
+            @Override
+            public void save(Set<String> hashes) {
+                this.hashes = hashes;
+            }
+        });
+        server = new TvServer(new InetSocketAddress("127.0.0.1", 0), "tv", "TV", pairing, state, this);
+        String address = "127.0.0.1:" + server.port();
+        link = new TvLink(address, new TvLink(address, null).pair(pairing.begin(System.currentTimeMillis())));
+    }
+
+    @After
+    public void stop() {
+        if (session != null) session.end();
+        if (server != null) server.close();
+        if (process != null) process.destroy();
+    }
+
+    /** Opens a page as the browser would; the link in it is what the page would ask for. */
+    private String open(String mode) throws IOException {
+        URLConnection page = new URL(pages + "/watch/" + mode).openConnection();
+        page.setRequestProperty("User-Agent", AGENT);
+        String cookie = CookieManager.getInstance().getCookie(pages);
+        if (cookie != null) page.setRequestProperty("Cookie", cookie);
+        String html = new String(page.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        CookieManager.getInstance().setCookie("http://127.0.0.1/", page.getHeaderField("Set-Cookie").split(";")[0]);
+        Matcher link = Pattern.compile("'(http://[^']+)'").matcher(html);
+        assertTrue(link.find());
+        return link.group(1);
+    }
+
+    private Map<String, String> sent() {
+        return Map.of("Referer", pages + "/", "User-Agent", AGENT);
+    }
+
+    private void cast(String mode, long linkAge) throws Exception {
+        Found found = new Found("app");
+        String url = open(mode);
+        Found.Item item = found.request(url, sent(), CookieManager.getInstance().getCookie(url), 0);
+        Context context = RuntimeEnvironment.getApplication();
+        session = new Session(context, link, found.stream(item, "1", "Title"), System.currentTimeMillis() - linkAge, pages + "/watch/" + mode, this);
+        until(() -> onTv != null && session.state != null);
+    }
+
+    private static int status(Stream stream) throws IOException {
+        try (Fetch.Answer answer = Fetch.get(stream.url, Fetch.with(stream), null)) {
+            return answer.status;
+        }
+    }
+
+    private static void until(BooleanSupplier so) throws InterruptedException {
+        long end = System.nanoTime() + 10_000_000_000L;
+        while (!so.getAsBoolean()) {
+            if (System.nanoTime() > end) throw new AssertionError("too slow");
+            Thread.sleep(10);
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10));
+        }
+    }
+
+    /** What the hidden browser is told when the page asks for something. */
+    private Object ask(String url) {
+        WebViewClient client = shadowOf(session.refresher.web).getWebViewClient();
+        return client.shouldInterceptRequest(session.refresher.web, new WebResourceRequest() {
+            @Override
+            public Uri getUrl() {
+                return Uri.parse(url);
+            }
+
+            @Override
+            public boolean isForMainFrame() {
+                return false;
+            }
+
+            @Override
+            public boolean isRedirect() {
+                return false;
+            }
+
+            @Override
+            public boolean hasGesture() {
+                return false;
+            }
+
+            @Override
+            public String getMethod() {
+                return "GET";
+            }
+
+            @Override
+            public Map<String, String> getRequestHeaders() {
+                return sent();
+            }
+        });
+    }
+
+    @Test
+    public void aFreshLinkFromTheHiddenPage() throws Exception {
+        cast("live", 0);
+        Stream old = onTv;
+        assertEquals(200, status(old));
+        state.needLink(403, 60_000);
+        until(() -> session.refresher != null);
+        assertEquals(pages + "/watch/live", shadowOf(session.refresher.web).getLastLoadedUrl());
+        String fresh = open("live");
+        assertNull("the page itself loads", ask(pages + "/player.js"));
+        assertNotNull("no sound on the phone", ask("http://127.0.0.1:1/spot.mp4"));
+        assertNotNull("the link stays unused", ask(fresh));
+        until(() -> onTv != old);
+        assertEquals(fresh, onTv.url);
+        assertEquals("1", onTv.id);
+        assertEquals(200, status(onTv));
+        assertNull(session.refresher);
+        until(() -> session.state.isNull("need"));
+        assertFalse(session.state.getBoolean("relayed"));
+    }
+
+    @Test
+    public void throughThePhoneWhenOnlyTheTvIsRefused() throws Exception {
+        cast("live", 1_000);
+        Stream direct = onTv;
+        state.needLink(403, 0);
+        until(() -> onTv != direct);
+        assertTrue(onTv.headers.isEmpty() && onTv.hosts.isEmpty());
+        assertTrue(onTv.url, onTv.url.startsWith("http://127.0.0.1:") && onTv.url.endsWith("/master.m3u8"));
+        assertEquals(200, status(onTv));
+        until(() -> session.state.optBoolean("relayed"));
+    }
+
+    @Test
+    public void thePageAsksForNothing() throws Exception {
+        cast("live", 0);
+        state.needLink(403, 60_000);
+        until(() -> session.refresher != null);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(41));
+        until(() -> lastCommand.equals("nolink"));
+        assertTrue(session.noLink);
+        assertFalse(ended);
+    }
+
+    @Test
+    public void stoppedOnTheTv() throws Exception {
+        cast("live", 0);
+        state.stopped();
+        until(() -> ended);
+        assertFalse(notSent);
+    }
+
+    @Test
+    public void noTv() throws Exception {
+        server.close();
+        Found found = new Found("app");
+        Found.Item item = found.request("https://a.example/a.m3u8", sent(), null, 0);
+        session = new Session(RuntimeEnvironment.getApplication(), link, found.stream(item, "1", ""), 0, "https://a.example/", this);
+        until(() -> ended);
+        assertTrue(notSent);
+    }
+
+    @Override
+    public void changed() {
+    }
+
+    @Override
+    public void notSent() {
+        notSent = true;
+    }
+
+    @Override
+    public void ended() {
+        ended = true;
+    }
+
+    @Override
+    public void play(Stream stream, boolean again, boolean relayed) {
+        onTv = stream;
+        state.opened(stream, relayed);
+    }
+
+    @Override
+    public void command(String what, long ms) {
+        lastCommand = what;
+    }
+
+    @Override
+    public void showCode(String code) {
+    }
+}

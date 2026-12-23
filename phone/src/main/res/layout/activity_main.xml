@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/page"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="60dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="4dp">
+
+        <ImageButton
+            android:id="@+id/back"
+            style="@style/Icon"
+            android:contentDescription="@string/back"
+            android:src="@drawable/ic_back" />
+
+        <EditText
+            android:id="@+id/address"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:background="@drawable/field"
+            android:fontFamily="@font/forest_inter_regular"
+            android:hint="@string/address_hint"
+            android:imeOptions="actionGo|flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="textUri"
+            android:maxLines="1"
+            android:paddingHorizontal="16dp"
+            android:selectAllOnFocus="true"
+            android:textColor="@color/text"
+            android:textColorHint="@color/text_quiet"
+            android:textSize="15sp" />
+
+        <ImageButton
+            android:id="@+id/reload"
+            style="@style/Icon"
+            android:contentDescription="@string/reload"
+            android:src="@drawable/ic_reload" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/progress"
+        style="@android:style/Widget.Material.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:progressTint="@color/accent_text"
+        android:progressBackgroundTint="@android:color/transparent"
+        android:visibility="invisible" />
+
+    <FrameLayout
+        android:id="@+id/page"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:id="@+id/popup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/panel"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingEnd="8dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone">
+
+        <TextView
+            style="@style/Text.Quiet"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/popup_blocked" />
+
+        <TextView
+            android:id="@+id/popup_open"
+            style="@style/Button"
+            android:text="@string/open" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/found"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/panel"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingEnd="8dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/found_list"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/found_name"
+                style="@style/Text"
+                android:ellipsize="middle"
+                android:maxLines="1" />
+
+            <TextView
+                android:id="@+id/found_count"
+                style="@style/Text.Quiet"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/cast"
+            style="@style/Button.Accent"
+            android:layout_marginStart="12dp"
+            android:text="@string/play_on_tv" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/remote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/panel"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/remote_title"
+            style="@style/Text.Bold"
+            android:layout_width="match_parent"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/remote_status"
+            style="@style/Text"
+            android:layout_width="match_parent"
+            android:layout_marginTop="2dp"
+            android:textColor="@color/accent_text" />
+
+        <SeekBar
+            android:id="@+id/remote_seek"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:progressTint="@color/accent_text"
+            android:thumbTint="@color/text"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/remote_pause"
+                style="@style/Button.Accent"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="@string/pause" />
+
+            <TextView
+                android:id="@+id/remote_live"
+                style="@style/Button"
+                android:layout_width="0dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="@string/to_live" />
+
+            <TextView
+                android:id="@+id/remote_stop"
+                style="@style/Button"
+                android:layout_width="0dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="@string/stop" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <Space
+        android:layout_width="match_parent"
+        android:layout_height="8dp" />
+</LinearLayout>

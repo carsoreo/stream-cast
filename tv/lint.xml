@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Most of ExoPlayer is marked as unstable; the version is fixed in build.gradle. -->
+    <issue id="UnsafeOptInUsageError" severity="ignore" />
+</lint>

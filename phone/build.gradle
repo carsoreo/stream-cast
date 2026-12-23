@@ -23,6 +23,16 @@ android {
         }
     }
 
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                systemProperty 'server.py', rootProject.file('tests/server/server.py').path
+                systemProperty 'sun.net.http.allowRestrictedHeaders', 'true'
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -32,4 +42,7 @@ android {
 dependencies {
     implementation project(':link')
     implementation 'androidx.webkit:webkit:1.11.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.13'
 }

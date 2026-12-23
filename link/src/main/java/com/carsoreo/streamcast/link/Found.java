@@ -121,12 +121,24 @@ public final class Found {
     /** The likeliest first: a list of qualities, then other playlists, then single files (often advertising or segments). */
     public synchronized List<Item> all() {
         List<Item> sorted = new ArrayList<>(items.values());
+        sorted.removeIf(this::isPart);
         sorted.sort((a, b) -> {
             if (a.rank() != b.rank()) return b.rank() - a.rank();
             // Of playlists nobody looked into, the first is the list of qualities; else the newest is what plays now.
             return a.rank() == 3 ? a.number - b.number : b.number - a.number;
         });
         return sorted;
+    }
+
+    /** A quality of a list, or the beginning of a playlist's segments: these came after it, from the same host. */
+    private boolean isPart(Item item) {
+        boolean file = item.kind == Media.Kind.FILE;
+        if (!file && !Boolean.FALSE.equals(item.master)) return false;
+        for (Item other : items.values()) {
+            boolean whole = file ? other.kind != Media.Kind.FILE : Boolean.TRUE.equals(other.master);
+            if (whole && other.number < item.number && Urls.host(other.url).equals(Urls.host(item.url))) return true;
+        }
+        return false;
     }
 
     public synchronized Stream stream(Item item, String id, String title) {
@@ -147,6 +159,10 @@ public final class Found {
             }
         }
         return best;
+    }
+
+    public static boolean sameName(String a, String b) {
+        return Urls.name(a).equals(Urls.name(b));
     }
 
     static int likeness(String oldUrl, Media.Kind kind, Item item) {

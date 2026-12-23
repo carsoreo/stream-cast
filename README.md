@@ -1,0 +1,147 @@
+# Stream Cast
+
+Play a stream from a web page on the TV, without Google Cast. Two small apps: a browser for the phone that notices the streams a
+page plays, and a player for Android TV that takes them over.
+
+Other casting apps give the TV the link and nothing else. Many streams then fail, for one of three reasons:
+
+| Why it fails | What happens here |
+|---|---|
+| The site wants what the page sent: Referer, Origin, User-Agent, cookies | The phone sends these along, and the TV uses them for the playlist, the keys and the segments |
+| The link runs out after some minutes | The TV says so, the phone loads the page again where nobody sees it and sends the new link |
+| The TV itself is refused | The phone passes the stream on |
+
+It is a general tool. It does not touch DRM, logins, captchas or bot checks, and it knows no sites.
+
+## Use
+
+1. Open **Stream Cast** on the TV. It shows its address and waits.
+2. Open a page in **Stream Cast** on the phone, or share one to it, and start the video there.
+3. **Play on TV.** The first time, the TV shows a code to type on the phone.
+
+A tap on the title lists all streams that were found. A long press on **Play on TV** chooses another TV. The phone finds the TV by
+itself (mDNS); if not, type the address that the TV shows.
+
+New windows and tabs that a page opens are blocked; **Open** shows the last one after all.
+
+| TV remote | |
+|---|---|
+| OK | Pause, play |
+| Left, right | 10 seconds back, on |
+| Down | Back to live |
+| Back | Stop |
+
+## Build
+
+Java 17 and the Android SDK (platform 34). The path of the SDK goes into `local.properties` as `sdk.dir=…`.
+
+```sh
+./gradlew assembleRelease
+adb install phone/build/outputs/apk/release/phone-release.apk
+adb install tv/build/outputs/apk/release/tv-release.apk
+```
+
+Both are signed with the debug key of the computer that builds them.
+
+| | Package | Android |
+|---|---|---|
+| `phone/` | `com.carsoreo.streamcast.phone` | 8 or newer |
+| `tv/` | `com.carsoreo.streamcast.tv` | 8 or newer |
+| `link/` | plain Java, in both apps: finding streams, headers, protocol, pairing, relay, what to do after an error | |
+
+## Tests
+
+```sh
+python tests/server/server.py            # once, makes the test clip; needs ffmpeg
+python -m unittest discover -s tests/server
+./gradlew :link:test testReleaseUnitTest       # about five minutes
+```
+
+The Gradle tests start the test server themselves and are skipped without Python or the clip. In `tv/` the real ExoPlayer plays
+from it, with stand-ins for the decoders; one test pauses for 75 seconds.
+
+### Test server
+
+`tests/server/server.py` is a site whose streams refuse everybody who does not send the right Referer, Origin, User-Agent and
+cookie. Open `http://<computer>:8080` in the phone app.
+
+| Page | |
+|---|---|
+| Live | Sliding window, two qualities |
+| Live, encrypted | AES-128, the key behind the same check |
+| Live, address without .m3u8 | Found by the content type |
+| Live, only for the device that opened the page | The TV is refused: has to go through the phone |
+| Video, HLS / DASH / MP4 | One minute |
+| Pop-ups | A link to a new tab, a window by a tap, one by itself |
+
+`--expires 60` lets links run out after a minute, `--refuse-with 410` changes what they answer then, `--window 3` makes the live
+window shorter. The server prints every request and why it was refused, without cookies or tokens.
+
+## Protocol
+
+HTTP and JSON on the home network. The TV listens on port 47810 and is announced as `_streamcast._tcp`. The phone asks, the TV
+only answers.
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET /hello?nonce=…` | | `app`, `protocol` (1), `id`, `name`, `proofs` |
+| `POST /pair/start` | | Shows a code on the TV for two minutes |
+| `POST /pair` | `code` | `token` |
+| `POST /play` * | `stream`, `again`, `relayed` | |
+| `POST /command` * | `do`: `pause` `resume` `stop` `live` `seek` `nolink`; `ms` for `seek` | |
+| `GET /state?after=7&wait=25` * | | The state, at once or when it is no longer version 7, after 25 seconds at the latest |
+
+\* with `Authorization: Bearer <token>`
+
+`proofs` has one entry for every phone the TV knows: HMAC-SHA256 over the nonce, with the SHA-256 of that phone's token as the key,
+both in Base64 for addresses. The phone sends its token only after it has found its own proof there.
+
+`stream`:
+
+```json
+{
+  "id": "4f1c…",
+  "url": "https://cdn.example/live/master.m3u8?token=…",
+  "kind": "HLS",
+  "title": "Title of the page",
+  "headers": {"Referer": "https://page.example/", "Origin": "https://page.example", "User-Agent": "…"},
+  "hosts": {"https://cdn.example": {"Cookie": "…"}}
+}
+```
+
+`kind` is `HLS`, `DASH` or `FILE`. `headers` go with every request, those in `hosts` only to that host. `again` means the same
+stream with a new link: the TV goes on where it was.
+
+State: `version`, `state` (`idle` `loading` `playing` `paused` `error`), `id`, `title`, `error`, `live`, `behindMs`, `positionMs`,
+`durationMs` (−1 when not known), `relayed`, and `need`. When a link is refused with 401, 403, 404 or 410, `need` holds `number`,
+`status` and `playedMs`, until the phone sends `/play` with `again`, or `nolink`. The phone then
+
+- loads the page again when the link had played, or was older than 90 seconds
+- passes the stream on itself when a young link was refused at once: then it is the TV that the site refuses
+- gives up after three new links in a row that did not play for 20 seconds
+
+Errors have a status and one word: 400 `json` `stream` `command`, 403 `pair` `code` `browser`, 404 `path`, 409 `stopped` (the stream
+with this `id` is no longer on), 429 `wait`.
+
+## Safety
+
+- Only private addresses are answered, and the phone connects to no others
+- Without a token nobody can start or stop anything, or see what is on. The TV keeps hashes of the tokens; **Forget phones** deletes them
+- Five wrong codes lock pairing for a minute, then two, up to an hour
+- Requests from pages in a browser are refused
+- Cookies only go to the host they are for, also after a redirect. Neither app writes a log
+- The relay on the phone has a secret address, runs only while it is needed, and passes on only the hosts that the stream names
+
+Between phone and TV nothing is encrypted: somebody who can read or change what goes through your Wi-Fi can get the cookies of the
+stream and the token.
+
+## Not there yet
+
+- The TV can only be reached while its app is open
+- No subtitles to choose, and no choice of quality or sound track
+- Pages that need a tap before they ask for their stream cannot be reloaded in the background when that tap does more than start a
+  video
+- On Android 14 and newer, the stream may stutter on its way through the phone while the phone's screen is off: Android no longer keeps
+  the Wi-Fi at full speed then
+- HLS playlists with variables (`EXT-X-DEFINE`) do not go through the relay
+- DRM: *Protected stream*

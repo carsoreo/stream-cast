@@ -202,7 +202,7 @@ public class SiteTest {
             ProtocolTest.sleep(3_500);
             int refused = status(old.url, Fetch.with(old));
             assertEquals(410, refused);
-            assertEquals(Recovery.Step.ASK_PHONE, new Recovery().next(Recovery.ofStatus(refused), 3_000));
+            assertEquals(Recovery.Step.ASK_PHONE, new Recovery().next(Recovery.ofStatus(refused), 3_000, 3_000));
             state.needLink(refused, 3_000);
 
             long playedMs = phone.state(0, 5).getJSONObject("need").getLong("playedMs");
