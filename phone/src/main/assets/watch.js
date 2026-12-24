@@ -54,10 +54,22 @@
   };
 
   // Once it is on the TV, the phone's own picture and sound stop. The app can only reach frames that have written to it.
+  // Many players start again by themselves, so it stays that way until somebody touches the page, in whatever frame. One that never
+  // gives up is muted.
+  var held = 0, muted = [];
   window.streamcast.onmessage = function (e) {
-    if (e.data === 'pause') document.querySelectorAll('video,audio').forEach(function (v) { v.pause(); });
+    held = e.data === 'pause' ? 1 : 0;
+    if (held) document.querySelectorAll('video,audio').forEach(function (v) { v.pause(); });
+    else muted.splice(0).forEach(function (v) { v.muted = false; });
   };
-  document.addEventListener('play', function () { window.streamcast.postMessage('{}'); }, true);
+  window.addEventListener('pointerdown', function (e) { if (e.isTrusted) window.streamcast.postMessage('{"touched":true}'); }, true);
+  document.addEventListener('play', function (e) {
+    window.streamcast.postMessage('{}');
+    var v = e.target;
+    if (!held) return;
+    if (held++ < 200) v.pause();
+    else if (!v.muted) { v.muted = true; muted.push(v); }
+  }, true);
 
   // A video tag with a plain link.
   document.addEventListener('loadedmetadata', function (e) {

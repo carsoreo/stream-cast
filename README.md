@@ -144,4 +144,5 @@ stream and the token.
 - On Android 14 and newer, the stream may stutter on its way through the phone while the phone's screen is off: Android no longer keeps
   the Wi-Fi at full speed then
 - HLS playlists with variables (`EXT-X-DEFINE`) do not go through the relay
+- A film starts at the beginning on the TV, not where the phone was
 - DRM: *Protected stream*

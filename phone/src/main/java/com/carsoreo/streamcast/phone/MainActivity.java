@@ -296,6 +296,8 @@ public final class MainActivity extends Activity {
     private void showRemote() {
         Session session = CastService.session();
         remote.setVisibility(session == null ? View.GONE : View.VISIBLE);
+        boolean busy = session != null && !session.field("state").equals("error");
+        findViewById(R.id.cast).setBackgroundResource(busy ? R.drawable.button_quiet : R.drawable.button_accent);
         if (session == null) return;
         session.watched = true;
         remoteTitle.setText(session.title());

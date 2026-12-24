@@ -100,7 +100,7 @@ public final class Found {
         String key = Urls.origin(request.url) + Urls.path(request.url);
         Item item = items.get(key);
         if (item == null) {
-            if (items.size() >= KEEP_ITEMS) items.remove(items.keySet().iterator().next());
+            if (items.size() >= KEEP_ITEMS) forgetOne();
             item = new Item();
             item.number = ++count;
             items.put(key, item);
@@ -111,6 +111,19 @@ public final class Found {
         item.headers = request.headers;
         item.byScript = byScript;
         return item;
+    }
+
+    /** The oldest file, or the oldest of all when there is none: many pages ask for a film in hundreds of small files, and its playlist is older than all of them. */
+    private void forgetOne() {
+        String oldest = null;
+        for (Map.Entry<String, Item> entry : items.entrySet()) {
+            if (oldest == null) oldest = entry.getKey();
+            if (entry.getValue().kind == Media.Kind.FILE) {
+                oldest = entry.getKey();
+                break;
+            }
+        }
+        items.remove(oldest);
     }
 
     private void keepForHost(Request request) {

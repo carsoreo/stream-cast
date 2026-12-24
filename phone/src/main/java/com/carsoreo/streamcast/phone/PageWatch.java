@@ -88,9 +88,13 @@ class PageWatch extends WebViewClient {
     }
 
     void pauseMedia() {
+        tellFrames("pause");
+    }
+
+    private void tellFrames(String what) {
         for (JavaScriptReplyProxy frame : frames) {
             try {
-                frame.postMessage("pause");
+                frame.postMessage(what);
             } catch (RuntimeException e) {
                 // The frame is gone.
             }
@@ -121,6 +125,7 @@ class PageWatch extends WebViewClient {
         if (message.getType() != WebMessageCompat.TYPE_STRING) return;
         try {
             JSONObject said = new JSONObject(String.valueOf(message.getData()));
+            if (said.optBoolean("touched")) tellFrames("free");
             Found.Item item = found.answer(said.optString("asked"), said.optString("type"), said.optString("head"));
             if (item != null) onFound(item);
         } catch (JSONException e) {

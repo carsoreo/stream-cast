@@ -52,6 +52,16 @@ public class FoundTest {
     }
 
     @Test
+    public void aFilmInHundredsOfPiecesStaysOneStream() {
+        found.request("https://cdn.example/film.mpd", SENT, null, 0);
+        for (int i = 0; i < 100; i++) found.request("https://cdn.example/480/" + i + ".m4v", SENT, null, i);
+        assertEquals(1, found.all().size());
+        assertEquals("https://cdn.example/film.mpd", found.all().get(0).url);
+        for (int i = 0; i < 100; i++) found.request("https://cdn.example/" + i + ".m3u8", SENT, null, i);
+        assertEquals(30, found.all().size());
+    }
+
+    @Test
     public void aNewTokenTakesThePlaceOfTheOld() {
         found.request("https://cdn.example/a.m3u8?t=1", SENT, null, 10);
         found.request("https://cdn.example/a.m3u8?t=2", SENT, null, 20);
