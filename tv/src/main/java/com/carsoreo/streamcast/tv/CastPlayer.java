@@ -61,6 +61,8 @@ final class CastPlayer {
     private int lastStatus;
     /** The viewer paused or went back: then being behind is no fault. */
     private boolean behindOnPurpose;
+    /** Where it was when it was given up: the phone's new link may still come. */
+    private long failedAt = C.TIME_UNSET;
     boolean retrying;
     boolean noSound;
 
@@ -94,29 +96,36 @@ final class CastPlayer {
             @Override
             public void onTracksChanged(Tracks tracks) {
                 noSound = tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true);
-                if (tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) fail(R.string.error_format);
+                if (tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) fail(isProtected(tracks) ? R.string.error_protected : R.string.error_format);
             }
         });
     }
 
+    private static boolean isProtected(Tracks tracks) {
+        for (Tracks.Group group : tracks.getGroups()) {
+            for (int i = 0; group.getType() == C.TRACK_TYPE_VIDEO && i < group.length; i++) if (group.getTrackSupport(i) == C.FORMAT_UNSUPPORTED_DRM) return true;
+        }
+        return false;
+    }
+
     /** @param again the same stream with a new link: go on where it was, or at the live edge */
     void play(Stream stream, boolean again) {
-        play(stream, again, C.TIME_UNSET);
+        play(stream, again, C.TIME_UNSET, false);
     }
 
     /** After the app was away: paused, where it was. */
     void restore(Stream stream, long at) {
-        play(stream, false, at);
-        player.pause();
+        play(stream, false, at, true);
     }
 
-    private void play(Stream stream, boolean again, long at) {
+    private void play(Stream stream, boolean again, long at, boolean paused) {
         handler.removeCallbacks(noPhone);
         handler.removeCallbacks(retry);
-        long position = again && !player.isCurrentMediaItemLive() && player.getCurrentPosition() > 0 ? player.getCurrentPosition() : at;
+        long position = !again ? at : player.getCurrentMediaItem() == null ? failedAt : place();
+        failedAt = C.TIME_UNSET;
         if (!again) {
             recovery = new Recovery();
-            player.setPlayWhenReady(true);
+            player.setPlayWhenReady(!paused);
         }
         playedMs = steadyMs = 0;
         retrying = false;
@@ -275,17 +284,19 @@ final class CastPlayer {
     }
 
     private void fail(int text, Object... values) {
+        failedAt = place();
         halt();
         screen.failed(text, values);
         screen.update();
     }
 
-    /** A refused link is a matter for the phone at once: no retries, and no change to a lower quality. */
+    /** A refused link is a matter for the phone at once: no retries, and no change to a lower quality. One that is missing may be a single dead quality. */
     private static final class Policy extends DefaultLoadErrorHandlingPolicy {
 
         private static boolean refused(LoadErrorInfo info) {
-            return info.exception instanceof HttpDataSource.InvalidResponseCodeException
-                    && Recovery.ofStatus(((HttpDataSource.InvalidResponseCodeException) info.exception).responseCode) == Problem.REFUSED;
+            if (!(info.exception instanceof HttpDataSource.InvalidResponseCodeException)) return false;
+            int status = ((HttpDataSource.InvalidResponseCodeException) info.exception).responseCode;
+            return status != 404 && Recovery.ofStatus(status) == Problem.REFUSED;
         }
 
         @Override
@@ -295,8 +306,7 @@ final class CastPlayer {
 
         @Override
         public long getRetryDelayMsFor(LoadErrorInfo info) {
-            boolean gone = refused(info) && ((HttpDataSource.InvalidResponseCodeException) info.exception).responseCode != 404;
-            return gone ? C.TIME_UNSET : super.getRetryDelayMsFor(info);
+            return refused(info) ? C.TIME_UNSET : super.getRetryDelayMsFor(info);
         }
     }
 }

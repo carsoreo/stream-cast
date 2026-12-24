@@ -19,6 +19,8 @@ import com.carsoreo.streamcast.link.TvLink;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.List;
+
 /** Keeps the session going while the phone's screen is off, with a small remote in the notification. */
 public final class CastService extends Service implements Session.Listener {
 
@@ -31,6 +33,7 @@ public final class CastService extends Service implements Session.Listener {
         long linkAt;
         String page;
         String from;
+        List<long[]> places;
         boolean onTv;
     }
 
@@ -56,14 +59,15 @@ public final class CastService extends Service implements Session.Listener {
     /**
      * @param linkAt when the page asked for the link
      * @param from   the page that led to that one, or null
+     * @param places where the page's videos were, may still be filled
      */
-    static void play(Context context, TvLink tv, Stream stream, long linkAt, String page, String from) {
-        start(context, tv, stream, linkAt, page, from, false);
+    static void play(Context context, TvLink tv, Stream stream, long linkAt, String page, String from, List<long[]> places) {
+        start(context, tv, stream, linkAt, page, from, places, false);
     }
 
     /** Goes on with what {@link Session#save} kept and the TV still plays. */
     static void resume(Context context, TvLink tv, JSONObject saved) throws JSONException {
-        start(context, tv, Stream.parse(saved.getJSONObject("stream")), saved.getLong("linkAt"), saved.optString("page", null), saved.optString("from", null), true);
+        start(context, tv, Stream.parse(saved.getJSONObject("stream")), saved.getLong("linkAt"), saved.optString("page", null), saved.optString("from", null), List.of(), true);
     }
 
     /** Before the permission was given, Android dropped the notification. */
@@ -73,7 +77,7 @@ public final class CastService extends Service implements Session.Listener {
         running.changed();
     }
 
-    private static void start(Context context, TvLink tv, Stream stream, long linkAt, String page, String from, boolean onTv) {
+    private static void start(Context context, TvLink tv, Stream stream, long linkAt, String page, String from, List<long[]> places, boolean onTv) {
         order = new Order();
         order.onTv = onTv;
         order.tv = tv;
@@ -81,6 +85,7 @@ public final class CastService extends Service implements Session.Listener {
         order.linkAt = linkAt;
         order.page = page;
         order.from = from;
+        order.places = places;
         try {
             context.startForegroundService(new Intent(context, CastService.class));
         } catch (IllegalStateException e) {
@@ -109,6 +114,7 @@ public final class CastService extends Service implements Session.Listener {
             session = null;
             if (before != null) before.end(true);
             session = new Session(this, next.tv, next.stream, next.linkAt, next.page, next.from, next.onTv, this);
+            session.places = next.places;
             changed();
         } else if (session == null) {
             stopSelf();

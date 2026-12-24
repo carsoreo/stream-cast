@@ -32,7 +32,7 @@ public class LinkScanTest implements LinkScan.Listener {
     private final Map<String, String> cameFrom = new LinkedHashMap<>();
     private final List<String> ready = new ArrayList<>();
     private int pages;
-    private final LinkScan scan = new LinkScan(PAGE, (url, from, done) -> {
+    private final LinkScan scan = new LinkScan(PAGE, List.of(), (url, from, done) -> {
         String name = url.substring(SITE.length());
         open.put(name, done);
         cameFrom.put(name, from.substring(SITE.length()));
@@ -233,5 +233,22 @@ public class LinkScanTest implements LinkScan.Listener {
         scan.want(scan.rows.get(80));
         stream("81");
         assertEquals("[81>81]", ready.toString());
+    }
+
+    @Test
+    public void whatWorkedTheLastTimeComesFirst() {
+        List<String> order = new ArrayList<>();
+        Map<String, LinkCheck.Done> going = new LinkedHashMap<>();
+        LinkScan again = new LinkScan(PAGE, List.of(SITE + "80", SITE + "80a", SITE + "6"), (url, from, done) -> {
+            order.add(url.substring(SITE.length()));
+            going.put(url.substring(SITE.length()), done);
+            return () -> { };
+        }, this);
+        again.add(numbers(80));
+        assertEquals("also one that is far down", "[6, 80, 1, 2]", order.toString());
+        going.get("80").done(null, null, false, links("80b", "80a"));
+        assertEquals("and straight on behind it", "80a", order.get(4));
+        going.get("80a").done(new Found("app"), new Found.Item(), false, null);
+        assertEquals("[" + SITE + "80a, " + SITE + "80]", again.ways().toString());
     }
 }

@@ -155,4 +155,32 @@ public class FoundTest {
         assertEquals("https://cdn2.example/live/t2/master.m3u8", Found.successor(old, Media.Kind.HLS, found.all()).url);
         assertNull(Found.successor(old, Media.Kind.DASH, List.of()));
     }
+
+    /** A video tag says what it will play before anybody presses play. */
+    @Test
+    public void namedByAVideoTag() {
+        Found.Item item = found.named("https://cdn.example/live?id=1", "application/x-mpegURL", "https://page.example/watch#top", "Phone", "seat=1", 5);
+        assertEquals(Media.Kind.HLS, item.kind);
+        Stream stream = found.stream(item, "1", "");
+        assertEquals("only the site, for another host", "https://page.example/", stream.headersFor(item.url).get("Referer"));
+        assertEquals("Phone", stream.headersFor(item.url).get("User-Agent"));
+        assertEquals("seat=1", stream.headersFor(item.url).get("Cookie"));
+        assertNull("a video tag sends none", stream.headersFor(item.url).get("Origin"));
+        assertNull("known already", found.named("https://cdn.example/live?id=1", "", "https://page.example/", "Phone", null, 6));
+
+        Found.Item own = found.named("https://page.example/film.mp4", "", "https://page.example/watch#top", "Phone", null, 7);
+        assertEquals("https://page.example/watch", found.stream(own, "2", "").headersFor(own.url).get("Referer"));
+        assertNull(found.named("blob:https://page.example/1", "", "https://page.example/", "Phone", null, 8));
+        assertNull(found.named("https://cdn.example/1.ts", "", "https://page.example/", "Phone", null, 9));
+        assertEquals("the list before the file", "https://cdn.example/live?id=1", found.all().get(0).url);
+    }
+
+    @Test
+    public void whatThePageAsksForCountsMoreThanWhatItNames() {
+        found.named("https://cdn.example/a.m3u8", "", "https://page.example/", "Phone", null, 0);
+        found.request("https://cdn.example/a.m3u8?token=1", Map.of("Referer", "https://frame.example/", "User-Agent", "Phone"), null, 1);
+        assertEquals(1, found.all().size());
+        assertEquals("https://cdn.example/a.m3u8?token=1", found.all().get(0).url);
+        assertEquals("https://frame.example/", found.stream(found.all().get(0), "1", "").headersFor("https://cdn.example/a.m3u8").get("Referer"));
+    }
 }

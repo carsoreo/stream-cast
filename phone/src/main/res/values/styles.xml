@@ -8,6 +8,7 @@
         <item name="android:fontFamily">@font/forest_inter_regular</item>
         <item name="android:textColor">@color/text</item>
         <item name="android:alertDialogTheme">@style/Theme.Phone.Dialog</item>
+        <item name="android:popupMenuStyle">@style/Menu</item>
     </style>
 
     <style name="Theme.Phone.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
@@ -16,6 +17,10 @@
         <item name="android:fontFamily">@font/forest_inter_regular</item>
         <item name="android:textColorPrimary">@color/text</item>
         <item name="android:buttonBarButtonStyle">@style/DialogButton</item>
+    </style>
+
+    <style name="Menu" parent="@android:style/Widget.Material.PopupMenu.Overflow">
+        <item name="android:popupBackground">@drawable/dialog</item>
     </style>
 
     <style name="DialogButton" parent="@android:style/Widget.Material.Button.Borderless.Colored">

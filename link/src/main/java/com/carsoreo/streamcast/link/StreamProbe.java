@@ -28,6 +28,7 @@ public final class StreamProbe {
     private final Fetch.Headers headers;
     private final BooleanSupplier stopped;
     private final long since = System.nanoTime();
+    private String why = "no playlist";
 
     /** @param page where the stream was found */
     private StreamProbe(Stream stream, String page, BooleanSupplier stopped) {
@@ -52,19 +53,25 @@ public final class StreamProbe {
 
     /** Takes some seconds, for a live stream as long as a piece of it lasts. Not in the main thread. */
     public static boolean plays(Stream stream, String page, BooleanSupplier stopped) {
+        return problem(stream, page, stopped) == null;
+    }
+
+    /** Null when it plays, else a few words. */
+    public static String problem(Stream stream, String page, BooleanSupplier stopped) {
         StreamProbe probe = new StreamProbe(stream, page, stopped);
         try {
             switch (stream.kind) {
                 case HLS:
-                    return probe.hls(stream.url);
+                    return probe.hls(stream.url) ? null : probe.why;
                 case DASH:
                     String manifest = probe.text(stream.url).text;
-                    return manifest.contains("MPD") && !manifest.contains("ContentProtection");
+                    return !manifest.contains("MPD") ? "no manifest" : manifest.contains("ContentProtection") ? "protected" : null;
                 default:
-                    return probe.isPicture(stream.url);
+                    return probe.isPicture(stream.url) ? null : "a page, no picture";
             }
         } catch (IOException | RuntimeException e) {          // addresses in a playlist can be anything
-            return false;
+            String said = e.getMessage();
+            return said != null && said.startsWith("status ") ? said : e.getClass().getSimpleName();
         }
     }
 
@@ -82,14 +89,18 @@ public final class StreamProbe {
             try {
                 if (segments(text(quality))) return true;
             } catch (IOException e) {
-                // Perhaps another one.
+                why = String.valueOf(e.getMessage()).startsWith("status ") ? e.getMessage() : e.getClass().getSimpleName();
             }
         }
         return false;
     }
 
     private boolean segments(Text list) throws IOException {
-        if (!Playlist.isHls(list.text) || !hasKey(list)) return false;
+        why = "no playlist";
+        if (!Playlist.isHls(list.text)) return false;
+        why = "protected, or no key";
+        if (!hasKey(list)) return false;
+        why = "no picture";
         List<String> pieces = links(list);
         if (pieces.isEmpty()) return false;
         boolean whole = list.text.contains("#EXT-X-ENDLIST");
@@ -109,6 +120,7 @@ public final class StreamProbe {
             if (now.text.contains("#EXT-X-ENDLIST")) return true;          // just over, or a film after all
             if (!sequence(now.text).equals(sequence(list.text)) || links(now).size() != pieces.size() || !name(links(now)).equals(name(pieces))) return true;
         }
+        why = "stands still";
         return false;
     }
 

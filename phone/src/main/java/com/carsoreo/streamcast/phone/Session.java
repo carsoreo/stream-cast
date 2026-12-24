@@ -5,6 +5,7 @@ import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.webkit.CookieManager;
 
 import com.carsoreo.streamcast.link.Fallback;
@@ -21,6 +22,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -48,6 +50,10 @@ final class Session {
 
     private static final int LOST_MS = 180_000;
     private static final int STOP_TRIES = 4;
+    /** The TV has said yes, and shows nothing of it. */
+    private static final int NOT_THERE_MS = 30_000;
+    /** Or near the start. */
+    private static final long NEAR_THE_END_MS = 10_000;
     /** So long the TV waits for a new link, a little less. */
     private static final long TV_WAITS_MS = 50_000;
     private static final long LONGEST_MS = 12 * 3_600_000L;
@@ -83,6 +89,11 @@ final class Session {
     boolean lost;
     /** The page gave no new link. */
     boolean noLink;
+    /** Where the page's own videos were, see {@link PageWatch#places}. */
+    List<long[]> places = List.of();
+    private boolean placed;
+    private final long begun = SystemClock.elapsedRealtime();
+    private String reported = "";
     /** Somebody looks at the remote: then the position is asked for every second. */
     volatile boolean watched;
 
@@ -98,7 +109,7 @@ final class Session {
         awake = context.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "streamcast:session");
         wifi = context.getSystemService(WifiManager.class).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "streamcast:relay");
         awake.acquire(LONGEST_MS);
-        started = checkRelay = onTv;
+        started = checkRelay = placed = onTv;
         if (!onTv) send(false);
         Thread poll = new Thread(this::poll, "tv-state");
         poll.setDaemon(true);
@@ -112,6 +123,11 @@ final class Session {
 
     String title() {
         return stream.title;
+    }
+
+    /** The one with the stream. */
+    String page() {
+        return page;
     }
 
     String field(String name) {
@@ -272,12 +288,15 @@ final class Session {
         if (!ours) {
             // Before the first play has arrived, the TV is still idle or busy with something else.
             if (started) end(true);
+            else if (SystemClock.elapsedRealtime() - begun > NOT_THERE_MS) notSent(false);
             return;
         }
         boolean first = !started;
         started = true;
         state = now;
         if (first) listener.renewed();
+        report();
+        goOn();
         if (checkRelay) {
             checkRelay = false;
             if (now.optBoolean("relayed") && !now.optString("state").equals("error")) moveRelay();
@@ -285,9 +304,33 @@ final class Session {
         JSONObject need = now.optJSONObject("need");
         if (need != null && need.optInt("number") != answeredNeed) {
             answeredNeed = need.optInt("number");
+            Report.say("TV was refused: " + need.optInt("status") + " after " + need.optLong("playedMs") / 1_000 + " s");
             help(need.optLong("playedMs"));
         }
         listener.changed();
+    }
+
+    /** A film goes on where it was on the phone. How long it is tells which of the page's videos it is: another may be advertising. */
+    private void goOn() {
+        long of = state.optLong("durationMs", -1);
+        if (placed || of <= 0 && !state.optBoolean("live") || !Set.of("playing", "paused").contains(field("state"))) return;
+        placed = true;
+        long at = state.optBoolean("live") ? 0 : place(places, of);
+        if (at > 0) command("seek", at);
+    }
+
+    static long place(List<long[]> places, long of) {
+        for (long[] one : places) {
+            if (Math.abs(one[1] - of) <= Math.max(2_000, of / 100) && one[0] >= NEAR_THE_END_MS && one[0] <= of - NEAR_THE_END_MS) return one[0];
+        }
+        return 0;
+    }
+
+    private void report() {
+        String now = field("state") + (state.optBoolean("live") ? ", live" : "") + (state.optBoolean("relayed") ? ", through the phone" : "") + " " + field("error");
+        if (now.equals(reported)) return;
+        reported = now;
+        Report.say("TV: " + now.trim());
     }
 
     private void openRelay(InetAddress own) throws IOException {
@@ -335,6 +378,7 @@ final class Session {
                 refresher = new Refresher(context, page, from, stream, fresh -> {
                     refresher = null;
                     if (ended) return;
+                    Report.say(fresh == null ? "no new link" : "new link " + Report.place(fresh.url));
                     if (fresh == null) {
                         noLink = true;
                         command("nolink", 0);

@@ -4,7 +4,7 @@
   if (!window.streamcast || window.streamcast.watching) return;
   window.streamcast.watching = true;
   var media = /mpegurl|dash\+xml|^(video|audio)\//i;
-  var maybe = /^(text\/plain|application\/octet-stream|binary\/octet-stream|application\/text)?(;|$)/i;
+  var maybe = /^(text\/(?!html|javascript)[^;]*|application\/octet-stream|binary\/octet-stream|application\/text)?(;|$)/i;
 
   function tell(asked, type, head) {
     try {
@@ -59,9 +59,20 @@
   var held = 0, muted = [];
   window.streamcast.onmessage = function (e) {
     held = e.data === 'pause' ? 1 : 0;
-    if (held) document.querySelectorAll('video,audio').forEach(function (v) { v.pause(); });
+    if (held) document.querySelectorAll('video,audio').forEach(function (v) {
+      if (isFinite(v.duration) && v.currentTime > 0) window.streamcast.postMessage(JSON.stringify({at: v.currentTime, of: v.duration}));
+      v.pause();
+    });
     else muted.splice(0).forEach(function (v) { v.muted = false; });
   };
+  // A tap on a link that one can see. What opens a window without one, or from a link that lies over everything, was not asked for.
+  window.addEventListener('click', function (e) {
+    var a = e.isTrusted && e.target.closest && e.target.closest('a[href]');
+    if (!a) return;
+    var r = a.getBoundingClientRect(), look = getComputedStyle(a);
+    var seen = ((a.innerText || '').trim() || a.querySelector('img,svg,picture')) && look.opacity > 0.1 && r.width * r.height < innerWidth * innerHeight * 0.6;
+    if (seen) window.streamcast.postMessage(JSON.stringify({link: a.href}));
+  }, true);
   window.addEventListener('pointerdown', function (e) { if (e.isTrusted) window.streamcast.postMessage('{"touched":true}'); }, true);
   document.addEventListener('play', function (e) {
     window.streamcast.postMessage('{}');
@@ -71,9 +82,31 @@
     else if (!v.muted) { v.muted = true; muted.push(v); }
   }, true);
 
+  document.addEventListener('error', function (e) {
+    var v = e.target, error = v && v.error;
+    if (error) window.streamcast.postMessage(JSON.stringify({trouble: 'video error ' + error.code}));
+  }, true);
+  document.addEventListener('encrypted', function () { window.streamcast.postMessage('{"trouble":"protected"}'); }, true);
+
   // A video tag with a plain link.
   document.addEventListener('loadedmetadata', function (e) {
     var src = e.target && e.target.currentSrc;
     if (src && /^https?:/i.test(src)) tell(src, 'video/unknown');
   }, true);
+
+  // A video tag names its stream before it asks for it, often only when somebody presses play.
+  var named = {}, files = 0;
+  function name(src, type, tag) {
+    var list = /\.(m3u8?|mpd)($|\?)/i.test(src) || /mpegurl|dash\+xml/i.test(type);
+    if (!/^https?:/i.test(src) || (named[src] = (named[src] || 0) + 1) > 3) return;
+    // Small ones, and more than a few, are previews.
+    if (!list && (tag.getBoundingClientRect().width < 200 || named[src] === 1 && ++files > 4)) { named[src] = 9; return; }
+    window.streamcast.postMessage(JSON.stringify({named: src, type: type || '', page: location.href}));
+  }
+  setInterval(function () {
+    document.querySelectorAll('video').forEach(function (v) {
+      if (v.currentSrc || v.src) name(v.currentSrc || v.src, '', v);
+      else v.querySelectorAll('source[src]').forEach(function (s) { name(s.src, s.type, v); });
+    });
+  }, 1200);
 })();

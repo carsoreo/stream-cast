@@ -18,23 +18,38 @@
             android:contentDescription="@string/back"
             android:src="@drawable/ic_back" />
 
-        <EditText
-            android:id="@+id/address"
+        <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:background="@drawable/field"
-            android:fontFamily="@font/forest_inter_regular"
-            android:hint="@string/address_hint"
-            android:imeOptions="actionGo|flagNoExtractUi"
-            android:importantForAutofill="no"
-            android:inputType="textUri"
-            android:maxLines="1"
-            android:paddingHorizontal="16dp"
-            android:selectAllOnFocus="true"
-            android:textColor="@color/text"
-            android:textColorHint="@color/text_quiet"
-            android:textSize="15sp" />
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+
+            <EditText
+                android:id="@+id/address"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:background="@drawable/field"
+                android:fontFamily="@font/forest_inter_regular"
+                android:hint="@string/address_hint"
+                android:imeOptions="actionGo|flagNoExtractUi"
+                android:importantForAutofill="no"
+                android:inputType="textUri"
+                android:maxLines="1"
+                android:paddingStart="16dp"
+                android:paddingEnd="44dp"
+                android:selectAllOnFocus="true"
+                android:textColor="@color/text"
+                android:textColorHint="@color/text_quiet"
+                android:textSize="15sp" />
+
+            <ImageButton
+                android:id="@+id/reload"
+                style="@style/Icon"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_gravity="end"
+                android:contentDescription="@string/reload"
+                android:src="@drawable/ic_reload" />
+        </FrameLayout>
 
         <ImageButton
             android:id="@+id/list"
@@ -49,10 +64,10 @@
             android:src="@drawable/ic_star" />
 
         <ImageButton
-            android:id="@+id/reload"
+            android:id="@+id/more"
             style="@style/Icon"
-            android:contentDescription="@string/reload"
-            android:src="@drawable/ic_reload" />
+            android:contentDescription="@string/more"
+            android:src="@drawable/ic_more" />
     </LinearLayout>
 
     <ProgressBar

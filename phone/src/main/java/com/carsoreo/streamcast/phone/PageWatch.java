@@ -3,6 +3,7 @@ package com.carsoreo.streamcast.phone;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.webkit.CookieManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ServiceWorkerClient;
@@ -19,6 +20,7 @@ import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
 import com.carsoreo.streamcast.link.Found;
+import com.carsoreo.streamcast.link.Urls;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -27,8 +29,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -37,6 +41,8 @@ class PageWatch extends WebViewClient {
 
     /** Service workers belong to no WebView: what they ask for counts for the page that loads out of sight, else for the one in the browser. */
     static volatile PageWatch hidden, visible;
+    private static final int TAP_MS = 2_000;
+    private static final int MOST_PLACES = 20;
     /** Pages that {@link LinkCheck} has open. With several at once nobody knows which one a service worker asks for, so then it counts for none. */
     static volatile int checks;
 
@@ -51,6 +57,11 @@ class PageWatch extends WebViewClient {
     private final String app;
     private final String userAgent;
     private final Set<JavaScriptReplyProxy> frames = new HashSet<>();
+    /** Where the page's videos were when they were stopped, and how long they are, in milliseconds: {at, of}. */
+    List<long[]> places = new ArrayList<>();
+    /** The link somebody tapped last, and when. */
+    private String tapped;
+    private long tappedAt;
 
     @SuppressLint("SetJavaScriptEnabled")
     PageWatch(WebView web) {
@@ -68,6 +79,8 @@ class PageWatch extends WebViewClient {
         // Without this, window.open would replace the page. With it, every new window has to ask, see onCreateWindow.
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        // As in other browsers: a secure page may show a video that is not.
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         userAgent = settings.getUserAgentString();
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);          // players often sit in a frame of another site
         web.setBackgroundColor(web.getContext().getColor(R.color.page));
@@ -99,7 +112,25 @@ class PageWatch extends WebViewClient {
     }
 
     void pauseMedia() {
+        places = new ArrayList<>();
         tellFrames("pause");
+    }
+
+    /** A play button was pressed in a page that nobody sees. */
+    void pressed() {
+    }
+
+    /** A video in the page does not play. */
+    void trouble(String what) {
+    }
+
+    /** An address of advertising was not loaded. In any thread. */
+    void notLoaded(String url) {
+    }
+
+    /** Whether somebody has just tapped a link to there. */
+    boolean tapped(String url) {
+        return url.equals(tapped) && SystemClock.elapsedRealtime() - tappedAt < TAP_MS;
     }
 
     private void tellFrames(String what) {
@@ -115,7 +146,10 @@ class PageWatch extends WebViewClient {
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
         if (!request.isForMainFrame()) {
-            if (Ads.is(request.getUrl().toString(), top)) return Ads.nothing();
+            if (Ads.is(request.getUrl().toString(), top)) {
+                notLoaded(request.getUrl().toString());
+                return Ads.nothing();
+            }
         } else {
             top = request.getUrl().toString();
             reload = request.getUrl().toString().equals(current);
@@ -146,6 +180,20 @@ class PageWatch extends WebViewClient {
         try {
             JSONObject said = new JSONObject(String.valueOf(message.getData()));
             if (said.optBoolean("touched")) tellFrames("free");
+            if (said.optBoolean("pressed")) pressed();
+            if (said.has("trouble")) trouble(said.getString("trouble"));
+            if (said.has("link")) {
+                tapped = said.getString("link");
+                tappedAt = SystemClock.elapsedRealtime();
+            }
+            double at = said.optDouble("at"), of = said.optDouble("of");
+            if (at > 0 && of > 0 && places.size() < MOST_PLACES) places.add(new long[]{(long) (at * 1_000), (long) (of * 1_000)});
+            if (said.has("named")) {
+                String url = said.getString("named"), page = said.optString("page");
+                // In a frame that the page has written itself there is no address.
+                Found.Item item = found.named(url, said.optString("type"), Urls.isWeb(page) ? page : current, userAgent, CookieManager.getInstance().getCookie(url), System.currentTimeMillis());
+                if (item != null) onFound(item);
+            }
             Found coming = next;
             if (coming != null) coming.answer(said.optString("asked"), said.optString("type"), said.optString("head"));
             Found.Item item = found.answer(said.optString("asked"), said.optString("type"), said.optString("head"));

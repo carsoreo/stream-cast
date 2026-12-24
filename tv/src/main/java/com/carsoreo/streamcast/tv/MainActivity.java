@@ -76,10 +76,13 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     private final Runnable hideOverlay = () -> overlay.setVisibility(View.GONE);
     private final Runnable hideCode = () -> showCode(null);
     private final Runnable hideMessage = this::update;
+    private final Runnable hideError = () -> {
+        error = null;
+        update();
+    };
     private final Runnable connect = this::connect;
     private final Runnable unsure = () -> sure(false);
     private String error;
-    private long errorUntil;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -110,6 +113,7 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         cast.player.setVideoSurfaceView((SurfaceView) findViewById(R.id.video));
         AspectRatioFrameLayout shape = findViewById(R.id.frame);
         SubtitleView subtitles = findViewById(R.id.subtitles);
+        subtitles.setCues(null);          // those of the time before
         subtitles.setUserDefaultStyle();
         subtitles.setUserDefaultTextSize();
         cast.player.addListener(new Player.Listener() {
@@ -126,7 +130,9 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
             /** Also when another app has taken the sound. */
             @Override
             public void onPlayWhenReadyChanged(boolean play, int reason) {
-                if (watching && !play) showOverlay();
+                if (!watching || play) return;
+                ready();          // a break may be long, and under the screensaver the phone could not go on
+                showOverlay();
             }
         });
         connect();
@@ -216,7 +222,8 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     @Override
     public void play(Stream stream, boolean again, boolean relayed) {
         runOnUiThread(() -> {
-            if (server == null) return;
+            // Meanwhile somebody may have pressed Back.
+            if (server == null || again && !state.plays(stream.id)) return;
             state.opened(stream, relayed);
             this.stream = stream;
             this.relayed = relayed;
@@ -309,11 +316,11 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     @Override
     public void failed(int text, Object... values) {
         error = getString(text, values);
-        errorUntil = System.currentTimeMillis() + ERROR_MS;
         watching = false;
         state.failed(error);
         ready();
-        handler.postDelayed(hideMessage, ERROR_MS);
+        handler.removeCallbacks(hideError);
+        handler.postDelayed(hideError, ERROR_MS);
     }
 
     private void showOverlay() {
@@ -341,13 +348,13 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
             forget.setVisibility(paired ? View.VISIBLE : View.GONE);
         }
         Player player = cast.player;
-        boolean waiting = !watching && SystemClock.elapsedRealtime() - readyAt < READY_MS - 1_000;
+        boolean waiting = (!watching || !player.getPlayWhenReady()) && SystemClock.elapsedRealtime() - readyAt < READY_MS - 1_000;
         if (watching && player.isPlaying() || waiting) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else if (!watching || !player.getPlayWhenReady()) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         String text = null;
         boolean bad = false;
-        if (error != null && System.currentTimeMillis() < errorUntil) {
+        if (error != null) {
             text = error;
             bad = true;
         } else if (watching && !player.isPlaying() && state.needsLink()) {

@@ -21,9 +21,6 @@ import java.util.Set;
 /** A browser that nobody sees or hears, for a page that is only to ask for its stream. */
 final class HiddenPage {
 
-    private static final String START_VIDEOS = "setInterval(function(){document.querySelectorAll('video').forEach(function(v){v.muted=true;"
-            + "if(v.paused){var p=v.play();if(p)p.catch(function(){})}})},1500)";
-
     private HiddenPage() {
     }
 
@@ -70,7 +67,7 @@ final class HiddenPage {
 
     /** After the {@link PageWatch}, whose script has to be the first. */
     static void startVideos(WebView web) {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(web, START_VIDEOS, Set.of("*"));
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(web, PageWatch.asset(web.getContext(), "press.js"), Set.of("*"));
     }
 
     /** Picture and sound themselves. */

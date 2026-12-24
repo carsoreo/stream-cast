@@ -323,4 +323,23 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
     @Override
     public void showCode(String code) {
     }
+
+    @Test
+    public void whereAFilmGoesOn() {
+        List<long[]> places = List.of(new long[]{12_000, 30_000}, new long[]{600_000, 5_400_000});
+        assertEquals("the film, not the advertising before it", 600_000, Session.place(places, 5_402_000));
+        assertEquals(12_000, Session.place(places, 30_000));
+        assertEquals("another film", 0, Session.place(places, 3_000_000));
+        assertEquals("just begun", 0, Session.place(List.of(new long[]{4_000, 5_400_000}), 5_400_000));
+        assertEquals("nearly over", 0, Session.place(List.of(new long[]{5_395_000, 5_400_000}), 5_400_000));
+    }
+
+    @Test
+    public void theReportHoldsNoKeys() {
+        assertEquals("cdn.example/live/master.m3u8", Report.place("https://cdn.example/live/master.m3u8?token=secret"));
+        assertEquals("cdn.example/s/…/master.m3u8", Report.place("https://cdn.example/s/1766500000000-abcdef0123456789abcdef01/master.m3u8"));
+        assertEquals("cdn.example/….m3u8", Report.place("https://cdn.example/eyJhbGciOiJIUzI1NiJ9abc123.m3u8"));
+        assertEquals("page.example/watch/north-vs-south-2026", Report.place("https://page.example/watch/north-vs-south-2026#x"));
+        assertEquals("?", Report.place("blob:https://a.example/1"));
+    }
 }

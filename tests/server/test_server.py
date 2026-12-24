@@ -34,6 +34,11 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.ask(Origin=None), "origin")
         self.assertIsNone(self.ask(mode="file", Origin=None))
 
+    def test_a_video_tag_sends_no_origin(self):
+        self.assertIsNone(self.ask(mode="tag", Origin=None))
+        self.assertEqual(self.ask(mode="disguised", Origin=None), "origin")
+        self.assertEqual(self.site.answer("disguised", "style.css")[0], "text/css")
+
     def test_a_link_runs_out(self):
         link = self.site.link(self.cookie, "live")
         self.clock.now += 59

@@ -128,6 +128,15 @@ final class LinkCheck {
                 handler.postDelayed(noPlayer, PLAYER_MS);
             }
 
+            /** What comes now takes as long as a new page. */
+            @Override
+            void pressed() {
+                if (closed) return;
+                handler.removeCallbacks(noPlayer);
+                handler.removeCallbacks(end);
+                handler.postDelayed(end, QUIET_MS);
+            }
+
             @Override
             void gone(boolean crashed) {
                 if (closed) return;
@@ -197,6 +206,7 @@ final class LinkCheck {
         PageLinks further = links != null && Urls.sameSite(Urls.host(url), Urls.host(links.page)) ? links : null;
         close();
         if (streams.isEmpty()) {
+            Report.say("list: " + Report.place(url) + (asked ? ": streams refused" : ": asked for no stream") + (further == null ? "" : ", " + further.links.size() + " links"));
             finish(null, null, asked, further);
             return;
         }
@@ -206,7 +216,11 @@ final class LinkCheck {
         String page = links != null ? links.page : url;
         tries.execute(() -> {
             int plays = -1;
-            for (int i = 0; i < ready.size() && plays < 0 && !finished; i++) if (StreamProbe.plays(ready.get(i), page, () -> finished)) plays = i;
+            for (int i = 0; i < ready.size() && plays < 0 && !finished; i++) {
+                String problem = StreamProbe.problem(ready.get(i), page, () -> finished);
+                if (problem == null) plays = i;
+                if (!finished) Report.say("list: " + Report.place(page) + " " + ready.get(i).kind + " " + Report.place(ready.get(i).url) + ": " + (problem == null ? "plays" : problem));
+            }
             Found.Item item = plays < 0 ? null : streams.get(plays);
             handler.post(() -> finish(among, item, false, further));
         });

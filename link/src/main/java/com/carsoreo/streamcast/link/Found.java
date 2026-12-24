@@ -101,6 +101,35 @@ public final class Found {
         return item;
     }
 
+    /**
+     * What a video tag names, whether or not the browser has asked for it yet. A page can name anything, as it can ask for anything.
+     *
+     * @param page the one with the tag
+     */
+    public synchronized Item named(String url, String contentType, String page, String userAgent, String cookie, long now) {
+        if (!Urls.isWeb(url) || has(url)) return null;
+        Media.Kind kind = Media.byUrl(url);
+        if (kind == Media.Kind.NONE) kind = Media.byType(contentType);
+        if (kind == Media.Kind.NONE) kind = Media.Kind.FILE;
+        if (!kind.plays()) return null;
+        Request request = requests.get(url);
+        if (request == null) {
+            request = new Request();
+            request.url = url;
+            request.headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            request.headers.put("User-Agent", userAgent);
+            // As the browser would: another site only hears which site it was.
+            if (Urls.isWeb(page)) {
+                int end = page.indexOf('#');
+                request.headers.put("Referer", !Urls.origin(page).equals(Urls.origin(url)) ? Urls.origin(page) + "/" : end < 0 ? page : page.substring(0, end));
+            }
+            request.cookie = cookie;
+            request.at = now;
+        }
+        keepForHost(request);
+        return add(request, kind, false);
+    }
+
     /** A link with a new token has the same path. */
     private static String key(String url) {
         return Urls.origin(url) + Urls.path(url);

@@ -21,6 +21,7 @@ import com.carsoreo.streamcast.link.Urls;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /** Over the page: the streams behind its links, or the pages somebody has saved. */
 final class Panel implements LinkScan.Listener {
@@ -73,6 +74,10 @@ final class Panel implements LinkScan.Listener {
     /** A page is on its way: the links in the browser are still those of the one before. */
     private boolean coming;
     private boolean away;
+    /** So many streams of this scan are written down for the next time. */
+    private int kept;
+    /** The page whose stream the TV shows, or null. */
+    private String onTv;
 
     Panel(Activity activity, Store store, Browser browser) {
         this.activity = activity;
@@ -92,6 +97,12 @@ final class Panel implements LinkScan.Listener {
             store.saved(store.saved().with(browser.web().getUrl(), browser.title()));
             show();
         });
+    }
+
+    void onTv(String page) {
+        if (Objects.equals(page, onTv)) return;
+        onTv = page;
+        if (shows == Shows.STREAMS) show();
     }
 
     boolean visible() {
@@ -194,13 +205,20 @@ final class Panel implements LinkScan.Listener {
         if (!Urls.isWeb(page)) return;
         web.evaluateJavascript(script, answer -> {
             if (shows != Shows.STREAMS || coming || away || web != browser.web() || !page.equals(web.getUrl())) return;
-            if (scan == null) scan = new LinkScan(activity, page, this);
+            if (scan == null) {
+                scan = new LinkScan(activity, page, store.saved().worked(page), this);
+                kept = 0;
+            }
             scan.add(Ads.links(page, String.valueOf(answer)));
         });
     }
 
     @Override
     public void changed() {
+        if (scan != null && scan.found.size() > kept) {
+            kept = scan.found.size();
+            store.saved(store.saved().worked(scan.page, scan.ways()));
+        }
         if (shows == Shows.STREAMS) show();
     }
 
@@ -355,8 +373,9 @@ final class Panel implements LinkScan.Listener {
             boolean stream = line.kind == Kind.STREAM, unknown = line.kind == Kind.UNKNOWN;
             name.setText(line.row == null ? activity.getString(R.string.without, scan.without().size()) : stream ? line.row.top().name : line.row.name);
             name.setTextColor(activity.getColor(stream || unknown ? R.color.text : R.color.text_quiet));
-            below.setText(stream ? line.row.way() : unknown && scan.busy(line.row) ? activity.getString(R.string.checking) : "");
-            below.setTextColor(activity.getColor(unknown && scan.isWanted(line.row) ? R.color.accent_text : R.color.text_quiet));
+            boolean on = stream && line.row.url.equals(onTv);
+            below.setText(on ? activity.getString(R.string.channel) : stream ? line.row.way() : unknown && scan.busy(line.row) ? activity.getString(R.string.checking) : "");
+            below.setTextColor(activity.getColor(on || unknown && scan.isWanted(line.row) ? R.color.accent_text : R.color.text_quiet));
             below.setVisibility(below.length() == 0 ? View.GONE : View.VISIBLE);
             play.setVisibility(stream ? View.VISIBLE : View.GONE);
             return row;

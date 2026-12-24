@@ -4,8 +4,10 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
@@ -21,12 +23,15 @@ import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -40,6 +45,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /** The browser, and the remote while something is on the TV. */
@@ -48,6 +54,8 @@ public final class MainActivity extends Activity {
     private static final int POPUP_MS = 6_000;
     private static final int PROBE_MS = 5_000;
     private static final int CRASH_MS = 60_000;
+    /** The page's word that a link was tapped may come after the window. */
+    private static final int TAP_KNOWN_MS = 150;
 
     private Store store;
     private Connector connector;
@@ -61,6 +69,14 @@ public final class MainActivity extends Activity {
     private TextView foundName, foundCount, remoteTitle, remoteStatus, remotePause, remoteLive;
     private SeekBar remoteSeek;
     private String popupUrl;
+    /** What the bar stands for; it shows a shorter one until somebody types. */
+    private String wanted = "";
+    /** The status when the site has answered with an error and no page. */
+    private int nothingThere;
+    /** A video that fills the screen, or null. */
+    private View whole;
+    private WebChromeClient.CustomViewCallback wholeOver;
+    private final Set<String> notLoaded = new HashSet<>();
     private boolean seeking;
     private long crashedAt = -CRASH_MS;
     private boolean away;
@@ -76,6 +92,7 @@ public final class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         store = new Store(this);
         connector = new Connector(this, store);
+        Report.start(this);
         Ads.load(this);
         page = findViewById(R.id.page);
         address = findViewById(R.id.address);
@@ -102,9 +119,10 @@ public final class MainActivity extends Activity {
         findViewById(R.id.reload).setOnClickListener(v -> {
             if (!panel.reload()) reload();
         });
-        findViewById(R.id.reload).setOnLongClickListener(v -> {
-            switchAds();
-            return true;
+        findViewById(R.id.more).setOnClickListener(this::showMenu);
+        address.setOnFocusChangeListener((v, focus) -> {
+            if (focus || address.getText().toString().equals(wanted)) address.setText(focus ? wanted : shortened(wanted));
+            if (focus) address.post(address::selectAll);
         });
         noticeReload.setOnClickListener(v -> reload());
         address.setOnEditorActionListener((v, action, event) -> {
@@ -221,6 +239,8 @@ public final class MainActivity extends Activity {
         super.onStop();
         web.onPause();
         away = true;
+        leaveWhole();
+        Report.keep();
         panel.away(true);
         CastService.watch(null);
         if (CastService.session() != null) CastService.session().watched = false;
@@ -262,7 +282,8 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (panel.visible()) panel.hide();
+        if (whole != null) leaveWhole();
+        else if (panel.visible()) panel.hide();
         else if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }
@@ -275,6 +296,7 @@ public final class MainActivity extends Activity {
         watch = new PageWatch(web) {
             @Override
             void onFound(Found.Item item) {
+                if (item != null) said(item);
                 runOnUiThread(MainActivity.this::showFound);
             }
 
@@ -283,11 +305,37 @@ public final class MainActivity extends Activity {
                 super.onPageStarted(view, url, icon);
                 popup.setVisibility(View.GONE);
                 notice.setVisibility(View.GONE);
+                notLoaded.clear();
+                Report.say("page " + Report.place(url));
                 panel.pageStarted(url);
             }
 
             @Override
+            void trouble(String what) {
+                Report.say(what);
+            }
+
+            @Override
+            void notLoaded(String url) {
+                runOnUiThread(() -> {
+                    if (notLoaded.add(Urls.host(url)) && notLoaded.size() <= 8) Report.say("advertising not loaded: " + Urls.host(url));
+                });
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (!request.isForMainFrame()) return;
+                Report.say("page answers " + response.getStatusCode());
+                Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+                if (response.getResponseHeaders() != null) headers.putAll(response.getResponseHeaders());
+                nothingThere = "0".equals(headers.get("Content-Length")) ? response.getStatusCode() : 0;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                // The browser would show a text of its own, black on black.
+                if (nothingThere != 0) showNotice(R.string.page_failed, R.string.nothing_there);
+                nothingThere = 0;
                 panel.pageFinished();
             }
 
@@ -295,18 +343,19 @@ public final class MainActivity extends Activity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (!request.isForMainFrame()) return;
                 int code = error.getErrorCode();
+                Report.say("page failed: " + code);
                 showNotice(R.string.page_failed, code == ERROR_HOST_LOOKUP ? R.string.no_host : code == ERROR_FAILED_SSL_HANDSHAKE ? R.string.bad_certificate : R.string.no_answer);
             }
 
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
-                if (error.getUrl().equals(address.getText().toString()) || error.getUrl().equals(view.getUrl())) showNotice(R.string.page_failed, R.string.bad_certificate);
+                if (error.getUrl().equals(wanted) || error.getUrl().equals(view.getUrl())) showNotice(R.string.page_failed, R.string.bad_certificate);
             }
 
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
-                if (!address.hasFocus()) address.setText(url);
+                wanted(url);
                 store.page(url);
                 panel.pageStarted(url);          // also when only the part after the # is another one
             }
@@ -314,6 +363,8 @@ public final class MainActivity extends Activity {
             @Override
             void gone(boolean crashed) {
                 String url = store.page();
+                Report.say(crashed ? "page crashed" : "page closed by Android");
+                leaveWhole();
                 page.removeAllViews();
                 web.destroy();
                 startBrowser();
@@ -355,6 +406,16 @@ public final class MainActivity extends Activity {
                 showFound();
             }
 
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback over) {
+                showWhole(view, over);
+            }
+
+            @Override
+            public void onHideCustomView() {
+                leaveWhole();
+            }
+
             /** Every new window is blocked. A WebView that loads nothing only finds out where it wanted to go. */
             @Override
             public boolean onCreateWindow(WebView view, boolean dialog, boolean byTap, Message result) {
@@ -364,7 +425,8 @@ public final class MainActivity extends Activity {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView probe, WebResourceRequest request) {
                         String url = request.getUrl().toString();
-                        if (Urls.isWeb(url) && !Ads.is(url, web.getUrl())) blocked(url);
+                        if (Urls.isWeb(url) && !Ads.is(url, web.getUrl())) page.postDelayed(() -> newWindow(url), TAP_KNOWN_MS);
+                        else Report.say("window to advertising: " + Urls.host(url));
                         return true;
                     }
 
@@ -381,6 +443,16 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void wanted(String url) {
+        wanted = url;
+        if (!address.hasFocus()) address.setText(shortened(url));
+    }
+
+    private static String shortened(String url) {
+        String rest = url.replaceFirst("(?i)^https?://(www\\.)?", "");
+        return rest.endsWith("/") && rest.indexOf('/') == rest.length() - 1 ? rest.substring(0, rest.length() - 1) : rest;
+    }
+
     private void open(String url) {
         open(url, null);
     }
@@ -389,18 +461,45 @@ public final class MainActivity extends Activity {
         address.clearFocus();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(address.getWindowToken(), 0);
         if (url == null) return;
-        address.setText(url);
+        wanted(url);
         if (from == null) web.loadUrl(url);
         else web.loadUrl(url, Map.of("Referer", from));
     }
 
     /** What was typed counts when the page is not there. */
     private void reload() {
-        if (notice.getVisibility() == View.VISIBLE || web.getUrl() == null) open(Typed.address(address.getText().toString()));
+        if (notice.getVisibility() == View.VISIBLE || web.getUrl() == null) open(address.hasFocus() ? Typed.address(address.getText().toString()) : wanted);
         else web.reload();
     }
 
     /** Some pages do not work without their advertising. */
+    private void showMenu(View at) {
+        String url = web.getUrl();
+        PopupMenu menu = new PopupMenu(this, at, Gravity.END);
+        if (Urls.isWeb(url)) menu.getMenu().add(0, 1, 0, Ads.allowedOn(url) ? R.string.block_ads : R.string.allow_ads);
+        menu.getMenu().add(0, 2, 0, R.string.report);
+        menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) switchAds();
+            else showReport();
+            return true;
+        });
+        menu.show();
+    }
+
+    private void showReport() {
+        TextView text = new TextView(this, null, 0, R.style.Text_Quiet);
+        int gap = Math.round(24 * getResources().getDisplayMetrics().density);
+        text.setPadding(gap, gap / 2, gap, gap / 2);
+        text.setTextIsSelectable(true);
+        text.setTextSize(12);
+        text.setText(Report.text());
+        ScrollView all = new ScrollView(this);
+        all.addView(text);
+        all.post(() -> all.fullScroll(View.FOCUS_DOWN));
+        new AlertDialog.Builder(this).setTitle(R.string.report).setView(all).setNeutralButton(R.string.clear, (d, i) -> Report.clear()).setNegativeButton(R.string.close, null)
+                .setPositiveButton(R.string.share, (d, i) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Report.text()), null))).show();
+    }
+
     private void switchAds() {
         String url = web.getUrl();
         if (!Urls.isWeb(url)) return;
@@ -423,6 +522,53 @@ public final class MainActivity extends Activity {
         noticeReload.setVisibility(failed ? View.VISIBLE : View.GONE);
         findViewById(R.id.notice_icon).setVisibility(failed ? View.GONE : View.VISIBLE);
         notice.setVisibility(View.VISIBLE);
+    }
+
+    /** There are no tabs: a link that somebody tapped opens in place of the page. All other windows only when asked for. */
+    private void newWindow(String url) {
+        boolean tapped = watch.tapped(url);
+        Report.say((tapped ? "link to a new tab: " : "window blocked: ") + Report.place(url));
+        String page = web.getUrl();
+        if (tapped && Urls.isWeb(page)) open(url, Urls.host(url).equals(Urls.host(page)) ? page : Urls.origin(page) + "/");
+        else blocked(url);
+    }
+
+    private void said(Found.Item item) {
+        String what = "found " + item.kind + " " + Report.place(item.url);
+        runOnUiThread(() -> {
+            if (notLoaded.add(what) && notLoaded.size() < 60) Report.say(what);
+        });
+    }
+
+    // A video on the whole screen
+
+    private void showWhole(View view, WebChromeClient.CustomViewCallback over) {
+        leaveWhole();
+        whole = view;
+        wholeOver = over;
+        view.setBackgroundColor(Color.BLACK);
+        ((ViewGroup) getWindow().getDecorView()).addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        bars(false);
+        web.evaluateJavascript("(function(){var e=document.fullscreenElement,v=e&&(e.tagName==='VIDEO'?e:e.querySelector('video'));return !!v&&v.videoHeight>v.videoWidth})()", upright -> {
+            if (whole == view && !"true".equals(upright)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        });
+    }
+
+    private void leaveWhole() {
+        if (whole == null) return;
+        ((ViewGroup) getWindow().getDecorView()).removeView(whole);
+        whole = null;
+        WebChromeClient.CustomViewCallback over = wholeOver;
+        wholeOver = null;
+        bars(true);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        over.onCustomViewHidden();
+    }
+
+    @SuppressWarnings("deprecation")          // the new way starts with Android 11
+    private void bars(boolean there) {
+        getWindow().getDecorView().setSystemUiVisibility(there ? View.SYSTEM_UI_FLAG_VISIBLE : View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
     private void blocked(String url) {
@@ -473,7 +619,8 @@ public final class MainActivity extends Activity {
             }
             Stream stream = among.stream(item, UUID.randomUUID().toString(), title);
             watch.pauseMedia();
-            CastService.play(this, tv, stream, item.at, page, from);
+            Report.say("play " + stream.kind + " " + Report.place(stream.url) + " from " + Report.place(page));
+            CastService.play(this, tv, stream, item.at, page, from, among == watch.found ? watch.places : List.of());
         });
     }
 
@@ -487,6 +634,7 @@ public final class MainActivity extends Activity {
             if (session == null && !away) connector.resume();          // something may still be on: what was there before, or one that could not be stopped
         }
         boolean busy = session != null && !session.field("state").equals("error");
+        panel.onTv(busy ? session.page() : null);
         findViewById(R.id.cast).setBackgroundResource(busy ? R.drawable.button_quiet : R.drawable.button_accent);
         if (session == null) return;
         session.watched = true;

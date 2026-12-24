@@ -6,8 +6,10 @@ import com.carsoreo.streamcast.link.Found;
 import com.carsoreo.streamcast.link.PageLinks;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -87,6 +89,7 @@ final class LinkScan {
     final String page;
     final List<Row> rows = new ArrayList<>();
     private final Checker checker;
+    private final Set<String> worked;
     private final Listener listener;
     private final Map<Row, Runnable> running = new HashMap<>();
     /** Those whose page is closed again. */
@@ -104,12 +107,14 @@ final class LinkScan {
     private int most = ALL_PAGES;
     private boolean paused;
 
-    LinkScan(Context context, String page, Listener listener) {
-        this(page, (url, from, done) -> new LinkCheck(context, url, from, done)::cancel, listener);
+    /** @param worked the addresses on the way to streams that played the last time: these are looked at first */
+    LinkScan(Context context, String page, Collection<String> worked, Listener listener) {
+        this(page, worked, (url, from, done) -> new LinkCheck(context, url, from, done)::cancel, listener);
     }
 
-    LinkScan(String page, Checker checker, Listener listener) {
+    LinkScan(String page, Collection<String> worked, Checker checker, Listener listener) {
         this.page = page;
+        this.worked = Set.copyOf(worked);
         this.checker = checker;
         this.listener = listener;
         onPage.add(page);
@@ -224,6 +229,7 @@ final class LinkScan {
 
     private boolean mayOpen(Row row) {
         if (opened >= most) return false;
+        if (worked.contains(row.url)) return true;
         return row.above == null ? row.number < BY_ITSELF || row == wanted : row.above.opened < BEHIND_ONE && !everywhere(row);
     }
 
@@ -246,6 +252,10 @@ final class LinkScan {
 
     /** Layer by layer. What is on every page only shows when a layer is done. */
     private Row nextOfAll() {
+        for (Row top : rows) {
+            Row row = workedBefore(top);
+            if (row != null) return row;
+        }
         for (int layer = 1; layer <= LAYERS; layer++) {
             for (Row top : rows) {
                 Row row = waiting(top, layer);
@@ -254,6 +264,23 @@ final class LinkScan {
             for (Row row : running.keySet()) if (row.layer <= layer) return null;
         }
         return null;
+    }
+
+    private Row workedBefore(Row row) {
+        if (!worked.contains(row.url) || row.first != null) return null;
+        if (row.state == State.WAITING) return mayOpen(row) ? row : null;
+        for (Row one : row.below) {
+            Row waits = workedBefore(one);
+            if (waits != null) return waits;
+        }
+        return null;
+    }
+
+    /** What to look at first the next time. */
+    Set<String> ways() {
+        Set<String> ways = new LinkedHashSet<>();
+        for (Row row : found) for (Row on = row; on != null; on = on.above) ways.add(on.url);
+        return ways;
     }
 
     private Row waiting(Row row, int deepest) {

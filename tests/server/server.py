@@ -7,12 +7,14 @@
 
 Needs ffmpeg once, to make the clip in media/.
 """
-import argparse, hashlib, hmac, html, http.server, os, secrets, shutil, subprocess, threading, time, urllib.parse
+import argparse, base64, hashlib, hmac, html, http.server, json, os, secrets, shutil, subprocess, threading, time, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEGMENT = 2          # seconds
 CLIP = 60
 KEY = bytes(range(16))
+# What a site with Widevine puts into its playlist: a box with the name of the system and next to nothing in it.
+PSSH = base64.b64encode(bytes.fromhex("00000022" "70737368" "00000000" "edef8ba979d64acea3c827dcd51d21ed" "00000002" "0801")).decode()
 IV = "0x" + "0123456789abcdef" * 2
 TYPES = {"m3u8": "application/vnd.apple.mpegurl", "mpd": "application/dash+xml", "m4s": "video/iso.segment", "ts": "video/mp2t", "mp4": "video/mp4", "key": "application/octet-stream"}
 MODES = {
@@ -27,6 +29,19 @@ MODES = {
     "frozen": "Over: a playlist that stands still",
     "page": "Over: a page in place of the segments",
     "drm": "Live, protected",
+    "hole": "Live, one quality is missing",
+    "tag": "Video, HLS in a plain video tag",
+    "disguised": "Live, playlist that calls itself a style sheet",
+}
+# Pages that do not ask for their stream by themselves, or not in the usual way: name -> (title, mode of the stream)
+WAYS = {
+    "tap": ("Player comes after a tap", "live"),
+    "tap-tag": ("Video tag that waits for a tap", "tag"),
+    "tap-twice": ("Two taps, in a frame of its own", "live"),
+    "srcdoc": ("Player written into a frame", "live"),
+    "worker": ("Playlist asked for by a worker", "hidden"),
+    "inline": ("Playlist written in the page", "vod"),
+    "redirect": ("Video, MP4 behind a redirect", "file"),
 }
 
 
@@ -83,7 +98,7 @@ class Site:
 
     def link(self, cookie, mode):
         until = int((self.clock() + self.expires) * 1000)
-        name = {"file": "clip.mp4", "dash": "dash/list.mpd", "hidden": "watch"}.get(mode, "master.m3u8")
+        name = {"file": "clip.mp4", "dash": "dash/list.mpd", "hidden": "watch", "disguised": "style.css"}.get(mode, "master.m3u8")
         return f"/s/{until}-{self.sign(cookie, mode, until)}/{mode}/{name}"
 
     def refusal(self, token, mode, headers, address):
@@ -97,7 +112,7 @@ class Site:
             return 403, "user-agent"
         if not headers.get("Referer", "").startswith(page + "/"):
             return 403, "referer"
-        if mode != "file" and headers.get("Origin") != page:          # a video tag sends none for a plain file
+        if mode not in ("file", "tag") and headers.get("Origin") != page:          # a video tag sends none for a plain file
             return 403, "origin"
         if mode == "bound" and address != self.visitors[cookie][1]:
             return 403, "address"
@@ -136,25 +151,26 @@ class Site:
         kind = TYPES.get(path.rsplit(".", 1)[-1], "application/octet-stream")
         if mode == "file":
             return ("video/mp4", "clip.mp4") if path == "clip.mp4" else None
-        if path == "watch" and mode == "hidden" or path == "master.m3u8":
+        if path == "watch" and mode == "hidden" or path == "style.css" and mode == "disguised" or path == "master.m3u8":
             if mode == "aes":
                 lines = ["#EXTM3U", '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', "aes/list.m3u8"]
             else:
-                lines = ["#EXTM3U", '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', "360/list.m3u8",
+                missing = ['#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', "720/list.m3u8"] if mode == "hole" else []
+                lines = ["#EXTM3U", *missing, '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', "360/list.m3u8",
                          '#EXT-X-STREAM-INF:BANDWIDTH=350000,RESOLUTION=320x180,CODECS="avc1.4d400d,mp4a.40.2"', "180/list.m3u8"]
-            return TYPES["m3u8"], "\n".join(lines) + "\n"
+            return "text/css" if mode == "disguised" else TYPES["m3u8"], "\n".join(lines) + "\n"
         folder, _, name = path.partition("/")
         if folder not in ("360", "180", "aes", "dash") or not name or "/" in name or "\\" in name or ".." in name:
             return None
         if name == "enc.key":
             return kind, KEY
-        if folder in ("aes", "dash") or mode == "vod":
+        if folder in ("aes", "dash") or mode in ("vod", "tag"):
             stored = f"{folder}/{name}"
             if folder != "aes":
                 return kind, stored
         if name == "list.m3u8":
             text = self.live(folder, "ts" if folder == "aes" else "m4s", mode == "frozen")
-            return kind, text.replace("#EXT-X-MAP", '#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",URI="data:,x"\n#EXT-X-MAP') if mode == "drm" else text
+            return kind, text.replace("#EXT-X-MAP", '#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",KEYFORMATVERSIONS="1",URI="data:text/plain;base64,' + PSSH + '"\n#EXT-X-MAP') if mode == "drm" else text
         if mode == "gone":
             return None
         if mode == "page":
@@ -194,6 +210,28 @@ WAY = {
 }
 
 
+PLAY = '<video id="v" controls muted autoplay playsinline></video><p id="s"></p><script src="/player.js"></script><script>play({mode!r}, {link!r})</script>'
+BUTTON = '<div id="p" class="{name}" style="width:100%;max-width:640px;height:200px;background:#222;border-radius:12px;display:flex;align-items:center;justify-content:center;cursor:pointer">&#9654;</div>'
+
+
+def way(name, link, mode):
+    """The body of a page in WAYS."""
+    if name == "tap":
+        return BUTTON.format(name="play-overlay") + '<script>document.getElementById("p").onclick=function(){this.outerHTML=\'<iframe src="/watch/live" allow="autoplay" width="100%" height="300"></iframe>\'}</script>'
+    if name == "tap-tag":
+        return f'<video id="v" muted playsinline preload="none" style="display:none"></video>{BUTTON.format(name="big-play-button")}<script>document.getElementById("p").onclick=function(){{var v=document.getElementById("v");this.remove();v.style.display="";v.src={link!r};v.play()}}</script>'
+    if name == "tap-twice":
+        return BUTTON.format(name="player-poster") + '<script>document.getElementById("p").onclick=function(){this.outerHTML=\'<iframe src="/way/tap" allow="autoplay" width="100%" height="300"></iframe>\'}</script>'
+    if name == "srcdoc":
+        return f'<iframe allow="autoplay" width="100%" height="300" srcdoc="{html.escape(PLAY.format(mode=mode, link=link))}"></iframe>'
+    if name == "worker":
+        return f'<p id="s"></p><script>var w=new Worker("/worker.js");w.onmessage=function(e){{document.getElementById("s").textContent="Playlist loaded "+e.data}};w.postMessage({link!r})</script>'
+    if name == "inline":
+        lines = ["#EXTM3U", '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', link.rsplit("/", 1)[0] + "/360/list.m3u8"]
+        return f'<video id="v" controls muted autoplay playsinline></video><p id="s"></p><script src="/player.js"></script><script>play("vod", URL.createObjectURL(new Blob([{json.dumps(chr(10).join(lines))}])))</script>'
+    return f'<video id="v" controls muted autoplay playsinline src="/go?{urllib.parse.quote(link, safe="")}"></video>'
+
+
 class Pages(http.server.BaseHTTPRequestHandler):
     site, stream_port, quiet = None, 8081, False
 
@@ -201,8 +239,15 @@ class Pages(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         mode = path[len("/watch/"):] if path.startswith("/watch/") else None
         if path == "/":
-            body = "".join(f'<a href="/watch/{m}">{html.escape(t)}</a>' for m, t in MODES.items()) + '<a href="/popups">Pop-ups</a><a href="/hub">Hub</a>'
+            body = "".join(f'<a href="/watch/{m}">{html.escape(t)}</a>' for m, t in MODES.items()) + '<a href="/popups">Pop-ups</a><a href="/hub">Hub</a><a href="/ways">Ways to a player</a>'
             self.reply(200, "text/html", PAGE.format(title="Test streams", body=body))
+        elif path == "/ways":
+            body = "".join(f'<a href="/way/{n}">{html.escape(t)}</a>' for n, (t, _) in WAYS.items()) + '<a href="/watch/live?tab" target="_blank">Opens in a new tab</a>'
+            self.reply(200, "text/html", PAGE.format(title="Ways to a player", body=body))
+        elif path == "/worker.js":
+            self.reply(200, "text/javascript", "onmessage=function(e){fetch(e.data,{credentials:'include'}).then(r=>r.text()).then(t=>postMessage(t.length))}")
+        elif path == "/go":
+            self.reply(302, "text/plain", "", {"Location": urllib.parse.unquote(self.path.partition("?")[2])})
         elif path == "/hub":
             cookies = dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p)
             cookie = self.site.visit(cookies.get("seat"), self.headers.get("User-Agent"), self.client_address[0])
@@ -219,13 +264,15 @@ class Pages(http.server.BaseHTTPRequestHandler):
         elif path == "/popups":
             self.reply(200, "text/html", PAGE.format(title="Pop-ups", body="""<a href="/" target="_blank">Link to a new tab</a><a href="https://www.popads.net/win" target="_blank">Advertising in a new tab</a><a href="https://0.07c225f3.online/win" target="_blank">Advertising from the long list</a>
                 <a href="#" onclick="window.open('/?popup');return false">Window by a tap</a><script>setTimeout(function(){window.open('/?by-itself')},1000)</script>"""))
-        elif mode in MODES:
+        elif mode in MODES or path[len("/way/"):] in WAYS and path.startswith("/way/"):
+            name = path[len("/way/"):]
+            title, mode = (MODES[mode], mode) if mode else WAYS[name]
             cookies = dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p)
             cookie = self.site.visit(cookies.get("seat"), self.headers.get("User-Agent"), self.client_address[0])
             host = self.headers.get("Host", "localhost").rsplit(":", 1)[0]
             link = f"http://{host}:{self.stream_port}{self.site.link(cookie, mode)}"
-            body = f'<video id="v" controls muted autoplay playsinline></video><p id="s"></p><script src="/player.js"></script><script>play({mode!r}, {link!r})</script>'
-            self.reply(200, "text/html", PAGE.format(title=MODES[mode], body=body), {"Set-Cookie": f"seat={cookie}; Path=/; HttpOnly"})
+            body = PLAY.format(mode=mode, link=link) if path.startswith("/watch/") else way(name, link, mode)
+            self.reply(200, "text/html", PAGE.format(title=title, body=body), {"Set-Cookie": f"seat={cookie}; Path=/; HttpOnly"})
         else:
             self.reply(404, "text/plain", "")
 

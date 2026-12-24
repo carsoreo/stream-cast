@@ -48,5 +48,5 @@
   }
 
   try { look(document); } catch (e) { /* what there is */ }
-  return {page: location.href, player: !!document.querySelector('video,iframe,frame,embed,object'), links: answer};
+  return {page: location.href, player: !!document.querySelector('video,iframe,frame,embed,object') || !!(window.streamcastButton && window.streamcastButton()), links: answer};
 })()

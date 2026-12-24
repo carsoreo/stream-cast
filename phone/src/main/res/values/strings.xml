@@ -38,6 +38,7 @@
     <string name="page_failed">Page not available</string>
     <string name="no_host">No such address, or no internet</string>
     <string name="no_answer">The site does not answer</string>
+    <string name="nothing_there">Nothing at this address</string>
     <string name="page_crashed">The page crashed twice</string>
     <string name="bad_certificate">The site\'s certificate is not valid</string>
     <string name="home">Home</string>
@@ -55,6 +56,13 @@
     <string name="open_page_only">Open page</string>
     <string name="rename">Rename</string>
     <string name="remove">Remove</string>
+    <string name="more">More</string>
+    <string name="allow_ads">Allow ads on this site</string>
+    <string name="block_ads">Block ads on this site</string>
+    <string name="report">Report</string>
+    <string name="share">Share</string>
+    <string name="clear">Clear</string>
+    <string name="close">Close</string>
     <plurals name="streams">
         <item quantity="one">%d stream</item>
         <item quantity="other">%d streams</item>

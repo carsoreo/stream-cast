@@ -109,4 +109,17 @@ public class PageLinksTest {
         assertFalse(read.without(PAGE).has(PAGE));
         assertTrue(Saved.parse("{broken").pages.isEmpty());
     }
+
+    @Test
+    public void whatWorkedBeforeIsKept() {
+        Saved saved = Saved.parse("[{\"url\":\"" + PAGE + "\",\"name\":\"From version 0.2\"}]");
+        assertTrue(saved.worked(PAGE).isEmpty());
+        saved = saved.worked(PAGE, java.util.List.of("https://b.example/1", "https://b.example/2")).worked(PAGE + "#top", java.util.List.of("https://b.example/3", "https://b.example/1"));
+        Saved read = Saved.parse(saved.renamed(PAGE, "Hub").toJson());
+        assertEquals("[https://b.example/3, https://b.example/1, https://b.example/2]", read.worked(PAGE).toString());
+        java.util.List<String> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 100; i++) many.add("https://b.example/n" + i);
+        assertEquals(60, read.worked(PAGE, many).worked(PAGE).size());
+        assertTrue("not saved", read.worked("https://c.example/").isEmpty());
+    }
 }

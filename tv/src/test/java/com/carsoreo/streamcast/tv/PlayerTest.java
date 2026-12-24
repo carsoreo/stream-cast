@@ -282,4 +282,46 @@ public class PlayerTest implements CastPlayer.Screen {
         until("says so", 15, () -> error != null);
         assertEquals("No video at this link", error);
     }
+
+    @Test
+    public void oneQualityIsMissing() throws Exception {
+        site();
+        play(open("hole"), false);
+        playsFor(3_000);
+        assertTrue("" + now(), now().isNull("need"));
+        assertEquals(null, error);
+    }
+
+    @Test
+    public void theNewLinkComesTooLate() throws Exception {
+        site("--expires", "3");
+        play(open("vod"), false);
+        playsFor(3_500);
+        cast.seek(57_000);
+        until("asks the phone", 20, () -> !now().isNull("need"));
+        cast.noLink();
+        assertEquals("error", now().getString("state"));
+        play(open("vod"), true);
+        until("playing", 15, this::plays);
+        assertTrue("" + now(), now().getLong("positionMs") >= 56_000);
+    }
+
+    @Test
+    public void aProtectedStreamSaysSo() throws Exception {
+        site();
+        play(open("drm"), false);
+        until("says so", 15, () -> error != null);
+        assertEquals("Protected stream", error);
+    }
+
+    @Test
+    public void backAfterAWhileItStandsStill() throws Exception {
+        site();
+        withoutSound();
+        Stream stream = open("vod");
+        state.opened(stream, false);
+        cast.restore(stream, 20_000);
+        until("paused", 15, () -> now().optString("state").equals("paused"));
+        assertEquals(20_000, now().getLong("positionMs"), 500);
+    }
 }
