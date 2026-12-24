@@ -63,6 +63,8 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
     private Session session;
     private boolean ended;
     private boolean notSent;
+    private boolean notStopped;
+    private boolean over;
     private Process process;
     private String pages;
 
@@ -103,7 +105,7 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
 
     @After
     public void stop() {
-        if (session != null) session.end();
+        if (session != null) session.end(true);
         if (server != null) server.close();
         if (process != null) process.destroy();
     }
@@ -130,7 +132,7 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
         String url = open(mode);
         Found.Item item = found.request(url, sent(), CookieManager.getInstance().getCookie(url), 0);
         Context context = RuntimeEnvironment.getApplication();
-        session = new Session(context, link, found.stream(item, "1", "Title"), System.currentTimeMillis() - linkAge, pages + "/watch/" + mode, this);
+        session = new Session(context, link, found.stream(item, "1", "Title"), System.currentTimeMillis() - linkAge, pages + "/watch/" + mode, false, this);
         until(() -> onTv != null && session.state != null);
     }
 
@@ -238,11 +240,47 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
     }
 
     @Test
+    public void stopOnlyEndsItWhenTheTvKnows() throws Exception {
+        cast("live", 0);
+        session.stop();
+        until(() -> ended);
+        assertEquals("stop", lastCommand);
+    }
+
+    @Test
+    public void stopWithoutTheTvIsNotTheEndOfIt() throws Exception {
+        cast("live", 0);
+        server.close();
+        session.stop();
+        until(() -> notStopped);
+        assertFalse("for another try", ended);
+        session.stop();
+        until(() -> ended);
+        assertFalse("kept for later", over);
+    }
+
+    @Test
+    public void goesOnAfterTheAppWasClosed() throws Exception {
+        cast("bound", 1_000);
+        Stream direct = onTv;
+        state.needLink(403, 0);
+        until(() -> onTv != direct && session.state.optBoolean("relayed"));
+        Stream relayed = onTv;
+        org.json.JSONObject saved = new org.json.JSONObject(session.save().toString());
+        session.end(false);
+        assertEquals("1", state.after(0, 0).optString("id"));
+        session = new Session(RuntimeEnvironment.getApplication(), link, Stream.parse(saved.getJSONObject("stream")), saved.getLong("linkAt"), saved.getString("page"), true, this);
+        until(() -> onTv != relayed);
+        assertEquals("1", onTv.id);
+        assertEquals("by way of the new relay", 200, status(onTv));
+    }
+
+    @Test
     public void noTv() throws Exception {
         server.close();
         Found found = new Found("app");
         Found.Item item = found.request("https://a.example/a.m3u8", sent(), null, 0);
-        session = new Session(RuntimeEnvironment.getApplication(), link, found.stream(item, "1", ""), 0, "https://a.example/", this);
+        session = new Session(RuntimeEnvironment.getApplication(), link, found.stream(item, "1", ""), 0, "https://a.example/", false, this);
         until(() -> ended);
         assertTrue(notSent);
     }
@@ -257,8 +295,18 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
     }
 
     @Override
-    public void ended() {
+    public void notStopped() {
+        notStopped = true;
+    }
+
+    @Override
+    public void renewed() {
+    }
+
+    @Override
+    public void ended(boolean over) {
         ended = true;
+        this.over = over;
     }
 
     @Override

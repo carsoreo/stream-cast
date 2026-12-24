@@ -43,4 +43,16 @@ public class UrlsTest {
         assertEquals("a.example", Urls.forLog("https://user:pass@a.example/secret/x.m3u8?token=1"));
         assertEquals("(no address)", Urls.forLog(null));
     }
+
+    @Test
+    public void oneSite() {
+        assertTrue(Urls.sameSite("a.example.com", "example.com"));
+        assertTrue(Urls.sameSite("10.0.0.1", "10.0.0.1"));
+        assertFalse(Urls.sameSite("10.0.0.1", "11.0.0.1"));
+        assertFalse(Urls.sameSite("a.co.uk", "b.co.uk"));
+        assertTrue(Urls.sameSite("x.a.co.uk", "a.co.uk"));
+        assertTrue(Urls.sameSite("www.nos.nl", "cdn.nos.nl"));
+        assertFalse(Urls.sameSite("bank.com", "cdn.com"));
+        assertFalse(Urls.sameSite("", ""));
+    }
 }

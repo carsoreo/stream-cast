@@ -1,6 +1,7 @@
 package com.carsoreo.streamcast.link;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -90,14 +91,29 @@ public final class Found {
         if (kind == Media.Kind.NONE) return null;
         keepForHost(request);
         if (!kind.plays()) return null;
-        Item item = add(request, kind, true);
-        if ("master".equals(head)) item.master = true;
-        if ("media".equals(head)) item.master = false;
+        if (head.isEmpty()) return add(request, kind, true);
+        // Now it is known what this address is, so it no longer needs an entry of its own.
+        if (!request.url.equals(key(request.url))) items.remove(request.url);
+        boolean master = "master".equals(head);
+        Item list = items.get(key(request.url));
+        Item item = put(master || list == null || !Boolean.TRUE.equals(list.master) ? key(request.url) : key(request.url) + " media", request, kind, true);
+        item.master = master;
         return item;
     }
 
+    /** A link with a new token has the same path. */
+    private static String key(String url) {
+        return Urls.origin(url) + Urls.path(url);
+    }
+
+    /** Some sites serve everything at one path. Next to a list of qualities, another address there may be one of them: it must not take its place. */
     private Item add(Request request, Media.Kind kind, boolean byScript) {
-        String key = Urls.origin(request.url) + Urls.path(request.url);
+        Item there = items.get(key(request.url));
+        boolean unsure = there != null && Boolean.TRUE.equals(there.master) && !there.url.equals(request.url);
+        return put(unsure ? request.url : key(request.url), request, kind, byScript);
+    }
+
+    private Item put(String key, Request request, Media.Kind kind, boolean byScript) {
         Item item = items.get(key);
         if (item == null) {
             if (items.size() >= KEEP_ITEMS) forgetOne();
@@ -113,12 +129,12 @@ public final class Found {
         return item;
     }
 
-    /** The oldest file, or the oldest of all when there is none: many pages ask for a film in hundreds of small files, and its playlist is older than all of them. */
+    /** The oldest file or part, or the oldest of all when there is none: many pages ask for a film in hundreds of small files, and its playlist is older than all of them. */
     private void forgetOne() {
         String oldest = null;
         for (Map.Entry<String, Item> entry : items.entrySet()) {
             if (oldest == null) oldest = entry.getKey();
-            if (entry.getValue().kind == Media.Kind.FILE) {
+            if (entry.getValue().kind == Media.Kind.FILE || isPart(entry.getValue())) {
                 oldest = entry.getKey();
                 break;
             }
@@ -143,15 +159,25 @@ public final class Found {
         return sorted;
     }
 
-    /** A quality of a list, or the beginning of a playlist's segments: these came after it, from the same host. */
+    /** A quality of a list, or one of a playlist's segments: these came after it, and lie in its folder or below. */
     private boolean isPart(Item item) {
         boolean file = item.kind == Media.Kind.FILE;
         if (!file && !Boolean.FALSE.equals(item.master)) return false;
         for (Item other : items.values()) {
             boolean whole = file ? other.kind != Media.Kind.FILE : Boolean.TRUE.equals(other.master);
-            if (whole && other.number < item.number && Urls.host(other.url).equals(Urls.host(item.url))) return true;
+            if (whole && other.number < item.number && key(item.url).startsWith(folder(other.url))) return true;
         }
         return false;
+    }
+
+    private static String folder(String url) {
+        String key = key(url);
+        return key.substring(0, key.lastIndexOf('/') + 1);
+    }
+
+    /** Whether this address, or an older one of the same path, is one of the streams. */
+    public synchronized boolean has(String url) {
+        return items.containsKey(url) || items.containsKey(key(url));
     }
 
     public synchronized Stream stream(Item item, String id, String title) {
@@ -174,16 +200,21 @@ public final class Found {
         return best;
     }
 
-    public static boolean sameName(String a, String b) {
-        return Urls.name(a).equals(Urls.name(b));
+    /** How sure it is that this address is the same stream with a new link: 2 same path, 1 same file name, 0 neither. */
+    public static int sameness(String a, String b) {
+        return Urls.path(a).equals(Urls.path(b)) ? 2 : Urls.name(a).equals(Urls.name(b)) ? 1 : 0;
     }
 
     static int likeness(String oldUrl, Media.Kind kind, Item item) {
         if (item.kind != kind) return 0;
         int score = 0;
-        if (Urls.name(oldUrl).equals(Urls.name(item.url))) score += 2;
-        if (Urls.host(oldUrl).equals(Urls.host(item.url))) score += 1;
-        if (score > 0 && Urls.path(oldUrl).equals(Urls.path(item.url))) score += 4;
+        if (Urls.name(oldUrl).equals(Urls.name(item.url))) score += 200;
+        if (Urls.host(oldUrl).equals(Urls.host(item.url))) score += 100;
+        if (score == 0) return 0;
+        String[] was = Urls.path(oldUrl).split("/"), is = Urls.path(item.url).split("/");
+        if (Arrays.equals(was, is)) return score + 400;
+        // Several channels on one page: /news/token/index.m3u8 is more like /news/other/index.m3u8 than like /sports/other/index.m3u8.
+        for (int i = 0; i < Math.min(Math.min(was.length, is.length), 90); i++) if (was[i].equals(is[i])) score++;
         return score;
     }
 }

@@ -33,6 +33,15 @@ final class Store {
         return preferences.getString("last address", null);
     }
 
+    /** What is on the TV, to go on with it when Android has closed the app meanwhile. Null when nothing is. */
+    String cast() {
+        return preferences.getString("cast", null);
+    }
+
+    void cast(String cast) {
+        preferences.edit().putString("cast", cast).apply();
+    }
+
     String page() {
         return preferences.getString("page", null);
     }

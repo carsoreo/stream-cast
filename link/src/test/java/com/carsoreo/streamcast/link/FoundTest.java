@@ -48,7 +48,60 @@ public class FoundTest {
         found.request("https://cdn.example/720/init.mp4", SENT, null, 2);
         assertEquals(1, found.all().size());
         found.request("https://files.example/film.mp4", SENT, null, 3);
+        found.request("https://cdn.example/clips/film.mp4", SENT, null, 3);
         assertEquals(2, found.all().size());
+    }
+
+    @Test
+    public void aLivePlaylistReadAgainAndAgain() {
+        for (int i = 0; i < 5; i++) {
+            found.request("https://cdn.example/live/list.m3u8", SENT, null, i);
+            found.answer("https://cdn.example/live/list.m3u8", null, "media");
+            found.request("https://cdn.example/live/" + i + ".mp4", SENT, null, i);
+        }
+        assertEquals(1, found.all().size());
+    }
+
+    @Test
+    public void aClipNextToALiveStreamIsAnotherStream() {
+        found.request("https://cdn.example/live/master.m3u8", SENT, null, 0);
+        found.answer("https://cdn.example/live/master.m3u8", null, "master");
+        found.request("https://cdn.example/clips/film.mp4", SENT, null, 1);
+        assertEquals(2, found.all().size());
+    }
+
+    @Test
+    public void everythingAtOnePath() {
+        found.request("https://cdn.example/proxy?u=master", SENT, null, 0);
+        found.answer("https://cdn.example/proxy?u=master", null, "master");
+        for (int i = 0; i < 50; i++) {
+            found.request("https://cdn.example/proxy?u=720&n=" + i, SENT, null, 1);
+            found.answer("https://cdn.example/proxy?u=720&n=" + i, null, "media");
+        }
+        assertEquals(1, found.all().size());
+        assertEquals("https://cdn.example/proxy?u=master", found.all().get(0).url);
+        found.request("https://cdn.example/proxy?u=master&t=2", SENT, null, 2);
+        found.answer("https://cdn.example/proxy?u=master&t=2", null, "master");
+        assertEquals(1, found.all().size());
+        assertEquals("https://cdn.example/proxy?u=master&t=2", found.all().get(0).url);
+    }
+
+    @Test
+    public void theAnswerMayComeAfterTheNextRequest() {
+        found.request("https://cdn.example/index.m3u8?q=all", SENT, null, 0);
+        found.request("https://cdn.example/index.m3u8?q=720", SENT, null, 1);
+        found.answer("https://cdn.example/index.m3u8?q=all", null, "master");
+        found.answer("https://cdn.example/index.m3u8?q=720", null, "media");
+        assertEquals(1, found.all().size());
+        assertEquals("https://cdn.example/index.m3u8?q=all", found.all().get(0).url);
+    }
+
+    @Test
+    public void severalChannelsOnOnePage() {
+        found.request("https://cdn.example/sports/t8/index.m3u8", SENT, null, 0);
+        found.request("https://cdn.example/news/t9/index.m3u8", SENT, null, 0);
+        assertEquals("https://cdn.example/news/t9/index.m3u8", Found.successor("https://cdn.example/news/t1/index.m3u8", Media.Kind.HLS, found.all()).url);
+        assertEquals("https://cdn.example/sports/t8/index.m3u8", Found.successor("https://cdn.example/sports/t1/index.m3u8", Media.Kind.HLS, found.all()).url);
     }
 
     @Test

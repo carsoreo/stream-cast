@@ -101,9 +101,19 @@ final class CastPlayer {
 
     /** @param again the same stream with a new link: go on where it was, or at the live edge */
     void play(Stream stream, boolean again) {
+        play(stream, again, C.TIME_UNSET);
+    }
+
+    /** After the app was away: paused, where it was. */
+    void restore(Stream stream, long at) {
+        play(stream, false, at);
+        player.pause();
+    }
+
+    private void play(Stream stream, boolean again, long at) {
         handler.removeCallbacks(noPhone);
         handler.removeCallbacks(retry);
-        long position = again && !player.isCurrentMediaItemLive() && player.getCurrentPosition() > 0 ? player.getCurrentPosition() : C.TIME_UNSET;
+        long position = again && !player.isCurrentMediaItemLive() && player.getCurrentPosition() > 0 ? player.getCurrentPosition() : at;
         if (!again) {
             recovery = new Recovery();
             player.setPlayWhenReady(true);
@@ -144,6 +154,12 @@ final class CastPlayer {
 
     void seek(long ms) {
         if (!player.isCurrentMediaItemSeekable()) return;
+        if (player.isCurrentMediaItemLive() && ms >= player.getCurrentPosition() + behindMs()) {
+            // The window ends later than where a live stream is played: nothing is loaded there yet.
+            behindOnPurpose = false;
+            player.seekToDefaultPosition();
+            return;
+        }
         long end = player.getDuration();
         behindOnPurpose = true;
         player.seekTo(Math.max(0, end == C.TIME_UNSET ? ms : Math.min(ms, end)));
@@ -167,9 +183,15 @@ final class CastPlayer {
         player.clearMediaItems();
     }
 
+    /** The state stays as it is: the phone hears of a stop from {@link #stop} only. */
     void release() {
-        stop();
+        halt();
         player.release();
+    }
+
+    /** Where to go on later; not set for a live stream, or before anybody knows whether it is one. */
+    long place() {
+        return player.isCurrentMediaItemLive() || player.getCurrentPosition() == 0 ? C.TIME_UNSET : player.getCurrentPosition();
     }
 
     /** How far the picture is behind the place a live stream starts at. */

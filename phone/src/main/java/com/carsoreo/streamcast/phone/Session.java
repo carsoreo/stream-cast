@@ -12,15 +12,19 @@ import com.carsoreo.streamcast.link.Fetch;
 import com.carsoreo.streamcast.link.Relay;
 import com.carsoreo.streamcast.link.Stream;
 import com.carsoreo.streamcast.link.TvLink;
+import com.carsoreo.streamcast.link.Urls;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Predicate;
 
 /** One stream on one TV, from "Play on TV" to the end. Everything but the calls to the TV runs in the main thread. */
 final class Session {
@@ -32,11 +36,18 @@ final class Session {
         /** The TV never got the stream. */
         void notSent();
 
-        /** The end; the session does nothing more. */
-        void ended();
+        /** "Stop" did not reach the TV. */
+        void notStopped();
+
+        /** Another link is on the TV now. */
+        void renewed();
+
+        /** The end; the session does nothing more. @param over false when the TV may still be playing */
+        void ended(boolean over);
     }
 
     private static final int LOST_MS = 180_000;
+    private static final int STOP_TRIES = 4;
     /** So long the TV waits for a new link, a little less. */
     private static final long TV_WAITS_MS = 50_000;
     private static final long LONGEST_MS = 12 * 3_600_000L;
@@ -60,6 +71,9 @@ final class Session {
     private volatile boolean ended;
     /** The TV has begun with this stream. */
     private boolean started;
+    /** The relay's address may be out of date: the TV was away, or this session goes on with one that Android had closed. */
+    private boolean checkRelay;
+    private boolean stopFailed;
 
     /** The last answer of the TV, see the README; null before the first. */
     JSONObject state;
@@ -71,7 +85,7 @@ final class Session {
     volatile boolean watched;
 
     @SuppressWarnings("deprecation")          // the mode that replaces it only works while the app is on the screen
-    Session(Context context, TvLink tv, Stream stream, long linkAt, String page, Listener listener) {
+    Session(Context context, TvLink tv, Stream stream, long linkAt, String page, boolean onTv, Listener listener) {
         this.context = context;
         this.tv = tv;
         this.stream = stream;
@@ -81,10 +95,16 @@ final class Session {
         awake = context.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "streamcast:session");
         wifi = context.getSystemService(WifiManager.class).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "streamcast:relay");
         awake.acquire(LONGEST_MS);
-        send(false);
+        started = checkRelay = onTv;
+        if (!onTv) send(false);
         Thread poll = new Thread(this::poll, "tv-state");
         poll.setDaemon(true);
         poll.start();
+    }
+
+    /** Enough to go on later. */
+    JSONObject save() throws JSONException {
+        return new JSONObject().put("tv", tv.address).put("stream", stream.toJson()).put("linkAt", linkAt).put("page", page);
     }
 
     String title() {
@@ -119,9 +139,34 @@ final class Session {
         }
     }
 
+    /** Over only when the TV knows. When it cannot be reached the remote stays for another try; the second time it goes, see {@link Connector#resume}. */
     void stop() {
-        command("stop", 0);
-        end();
+        later(() -> {
+            for (int i = 1; !ended; i++) {
+                try {
+                    tv.command("stop", 0);
+                    break;
+                } catch (TvLink.Refused e) {
+                    break;
+                } catch (IOException e) {
+                    if (i == STOP_TRIES) {
+                        handler.post(() -> {
+                            if (ended) return;
+                            listener.notStopped();
+                            if (stopFailed) end(false);
+                            stopFailed = true;
+                        });
+                        return;
+                    }
+                    try {
+                        Thread.sleep(1_000);
+                    } catch (InterruptedException e2) {
+                        return;
+                    }
+                }
+            }
+            handler.post(() -> end(true));
+        });
     }
 
     private void send(boolean again) {
@@ -136,28 +181,37 @@ final class Session {
             try {
                 tv.play(through == null ? direct : through.through(direct, withBrowserCookies(direct)), again, through != null);
             } catch (TvLink.Refused e) {
-                handler.post(again ? this::end : this::notSent);          // stopped on the TV meanwhile, or no longer paired
+                handler.post(again ? () -> end(true) : () -> notSent(true));          // stopped on the TV meanwhile, or no longer paired
             } catch (IOException e) {
                 boolean waits = System.nanoTime() - since < TV_WAITS_MS * 1_000_000L;
                 handler.post(() -> {
-                    if (!again) notSent();
+                    if (!again) notSent(false);
                     else if (waits && direct == stream && through == relay) handler.postDelayed(() -> send(true, since), 2_000);
                 });
             }
         });
     }
 
-    private void notSent() {
+    /** @param sure false when it may have arrived after all, and what was on before may still be */
+    private void notSent(boolean sure) {
         if (!ended) listener.notSent();
-        end();
+        end(sure);
     }
 
-    /** On the phone the browser has the cookies for every host. */
-    private static Fetch.Headers withBrowserCookies(Stream stream) {
+    /** The browser has the newest cookies. Only for the sites of the stream: its playlist can name any other, and that one gets back what it sets itself. */
+    private Fetch.Headers withBrowserCookies(Stream stream) {
         CookieManager cookies = CookieManager.getInstance();
+        Predicate<String> ours = url -> {
+            String host = Urls.host(url);
+            if (Urls.sameSite(host, Urls.host(stream.url)) || page != null && Urls.sameSite(host, Urls.host(page))) return true;
+            for (String known : stream.hosts.keySet()) if (Urls.host(known).equals(host)) return true;
+            return false;
+        };
+        Fetch.Headers others = Fetch.with(stream);
         return new Fetch.Headers() {
             @Override
             public Map<String, String> forUrl(String url) {
+                if (!ours.test(url)) return others.forUrl(url);
                 Map<String, String> headers = stream.headersFor(url);
                 String cookie = cookies.getCookie(url);
                 if (cookie != null) headers.put("Cookie", cookie);
@@ -166,6 +220,10 @@ final class Session {
 
             @Override
             public void received(String url, Map<String, List<String>> headers) {
+                if (!ours.test(url)) {
+                    others.received(url, headers);
+                    return;
+                }
                 for (Map.Entry<String, List<String>> header : headers.entrySet()) {
                     if ("Set-Cookie".equalsIgnoreCase(header.getKey())) for (String cookie : header.getValue()) cookies.setCookie(url, cookie);
                 }
@@ -185,14 +243,14 @@ final class Session {
                 version = now.optLong("version");
                 handler.post(() -> answered(now));
             } catch (TvLink.Refused e) {
-                handler.post(this::end);
+                handler.post(() -> end(true));
                 return;
             } catch (IOException e) {
                 boolean tooLong = System.nanoTime() - lastAnswer > LOST_MS * 1_000_000L;
                 version = 0;          // the app on the TV may have started anew and count from one
                 handler.post(() -> {
-                    lost = true;
-                    if (tooLong) end();
+                    lost = checkRelay = true;
+                    if (tooLong) end(false);
                     else if (!ended) listener.changed();
                 });
                 try {
@@ -210,11 +268,17 @@ final class Session {
         boolean ours = stream.id.equals(now.optString("id"));
         if (!ours) {
             // Before the first play has arrived, the TV is still idle or busy with something else.
-            if (started) end();
+            if (started) end(true);
             return;
         }
+        boolean first = !started;
         started = true;
         state = now;
+        if (first) listener.renewed();
+        if (checkRelay) {
+            checkRelay = false;
+            if (now.optBoolean("relayed") && !now.optString("state").equals("error")) moveRelay();
+        }
         JSONObject need = now.optJSONObject("need");
         if (need != null && need.optInt("number") != answeredNeed) {
             answeredNeed = need.optInt("number");
@@ -223,22 +287,40 @@ final class Session {
         listener.changed();
     }
 
+    private void openRelay(InetAddress own) throws IOException {
+        Relay opened = new Relay(own);
+        handler.post(() -> {
+            if (ended) {
+                opened.close();
+                return;
+            }
+            if (relay != null) relay.close();
+            relay = opened;
+            if (!wifi.isHeld()) wifi.acquire();
+            send(true);
+        });
+    }
+
+    /** In another Wi-Fi, or after a new start of the app, the TV looks for the phone where it no longer is. */
+    private void moveRelay() {
+        Relay before = relay;
+        later(() -> {
+            try {
+                InetAddress own = tv.ownAddress();
+                if (before == null || !own.equals(before.address)) openRelay(own);
+            } catch (IOException e) {
+                // The TV will say so when it gets nothing.
+            }
+        });
+    }
+
     /** The TV was refused. */
     private void help(long playedMs) {
         switch (fallback.next(playedMs, relay != null, System.currentTimeMillis() - linkAt)) {
             case RELAY:
                 later(() -> {
                     try {
-                        Relay opened = new Relay(tv.ownAddress());
-                        handler.post(() -> {
-                            if (ended) {
-                                opened.close();
-                                return;
-                            }
-                            relay = opened;
-                            wifi.acquire();
-                            send(true);
-                        });
+                        openRelay(tv.ownAddress());
                     } catch (IOException e) {
                         command("nolink", 0);
                     }
@@ -257,6 +339,7 @@ final class Session {
                         stream = fresh;
                         linkAt = System.currentTimeMillis();
                         send(true);
+                        listener.renewed();
                     }
                     listener.changed();
                 });
@@ -266,7 +349,7 @@ final class Session {
         }
     }
 
-    void end() {
+    void end(boolean over) {
         if (ended) return;
         ended = true;
         if (refresher != null) refresher.cancel();
@@ -274,6 +357,6 @@ final class Session {
         if (wifi.isHeld()) wifi.release();
         if (awake.isHeld()) awake.release();
         calls.shutdown();          // what waits, such as "stop", is still sent
-        listener.ended();
+        listener.ended(over);
     }
 }

@@ -5,6 +5,7 @@ import android.net.Uri;
 import androidx.media3.common.C;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.datasource.BaseDataSource;
+import androidx.media3.datasource.DataSchemeDataSource;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSourceException;
 import androidx.media3.datasource.DataSpec;
@@ -47,6 +48,8 @@ final class StreamSource extends BaseDataSource {
     private Fetch.Answer answer;
     private long left;
     private boolean started;
+    /** For a key or the like that stands in the playlist itself. */
+    private DataSource inline;
 
     private StreamSource(Fetch.Headers headers, Refusal refusal) {
         super(true);
@@ -56,6 +59,10 @@ final class StreamSource extends BaseDataSource {
 
     @Override
     public long open(DataSpec spec) throws IOException {
+        if (DataSchemeDataSource.SCHEME_DATA.equals(spec.uri.getScheme())) {
+            inline = new DataSchemeDataSource();
+            return inline.open(spec);
+        }
         this.spec = spec;
         transferInitializing(spec);
         try {
@@ -103,6 +110,7 @@ final class StreamSource extends BaseDataSource {
 
     @Override
     public int read(byte[] buffer, int offset, int length) throws IOException {
+        if (inline != null) return inline.read(buffer, offset, length);
         if (length == 0) return 0;
         if (left == 0) return C.RESULT_END_OF_INPUT;
         int n;
@@ -120,6 +128,7 @@ final class StreamSource extends BaseDataSource {
     /** Where the playlist came from in the end: relative links count from there. */
     @Override
     public Uri getUri() {
+        if (inline != null) return inline.getUri();
         return answer == null ? null : Uri.parse(answer.url);
     }
 
@@ -129,7 +138,9 @@ final class StreamSource extends BaseDataSource {
     }
 
     @Override
-    public void close() {
+    public void close() throws IOException {
+        if (inline != null) inline.close();
+        inline = null;
         closeAnswer();
         if (started) {
             started = false;

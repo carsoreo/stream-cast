@@ -4,10 +4,13 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -41,6 +44,13 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     private static final int ERROR_MS = 12_000;
     private static final int STEP_MS = 10_000;
     private static final int NETWORK_MS = 5_000;
+    /** Under the screensaver the phone would not find the TV, and finding a stream takes a while. */
+    private static final int READY_MS = 30 * 60_000;
+    private static final int SURE_MS = 5_000;
+    /** Whoever presses OK just when a stream ends does not mean the button that appears. */
+    private static final int CALM_MS = 2_000;
+    private static final int NO_SOUND_MS = 10_000;
+    private static final long KEEP_MS = 2 * 3_600_000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final TvState state = new TvState();
@@ -53,6 +63,11 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     private String address;
     private boolean watching;
     private boolean sure;
+    private Stream stream;
+    private boolean relayed;
+    /** Where the stream was when the app left the screen, and when that was; 0 when nothing was on. */
+    private long place, leftAt;
+    private long readyAt, noSoundAt;
 
     private View frame, idle, overlay, codePanel;
     private TextView message, code, forget, status, toLive;
@@ -62,6 +77,7 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     private final Runnable hideCode = () -> showCode(null);
     private final Runnable hideMessage = this::update;
     private final Runnable connect = this::connect;
+    private final Runnable unsure = () -> sure(false);
     private String error;
     private long errorUntil;
 
@@ -106,14 +122,41 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
             public void onCues(CueGroup cues) {
                 subtitles.setCues(cues.cues);
             }
+
+            /** Also when another app has taken the sound. */
+            @Override
+            public void onPlayWhenReadyChanged(boolean play, int reason) {
+                if (watching && !play) showOverlay();
+            }
         });
         connect();
+        ready();
+        if (leftAt != 0) {
+            boolean soon = SystemClock.elapsedRealtime() - leftAt < KEEP_MS;
+            leftAt = 0;
+            if (soon) {
+                state.opened(stream, relayed);
+                watching = true;
+                cast.restore(stream, place);
+                showOverlay();
+            } else {
+                state.stopped();
+            }
+        }
         update();
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        if (watching && !isFinishing()) {
+            leftAt = SystemClock.elapsedRealtime();
+            place = cast.place();
+        } else {
+            state.stopped();
+        }
+        sure(false);
+        error = null;
         handler.removeCallbacksAndMessages(null);
         announcer.stop();
         if (server != null) server.close();
@@ -175,9 +218,13 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         runOnUiThread(() -> {
             if (server == null) return;
             state.opened(stream, relayed);
+            this.stream = stream;
+            this.relayed = relayed;
             title = stream.title;
             watching = true;
             error = null;
+            noSoundAt = 0;
+            sure(false);
             cast.play(stream, again);
             if (!again) showOverlay();
         });
@@ -233,15 +280,30 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
 
     private void leave() {
         watching = false;
+        error = null;
         cast.stop();
+        ready();
         update();
     }
 
+    private void ready() {
+        readyAt = SystemClock.elapsedRealtime();
+        handler.removeCallbacks(hideMessage);
+        handler.postDelayed(hideMessage, READY_MS);
+    }
+
     private void forget() {
+        if (SystemClock.elapsedRealtime() - readyAt < CALM_MS) return;
         if (sure) pairing.forgetAll();
-        sure = !sure;
-        forget.setText(sure ? R.string.forget_sure : R.string.forget);
+        sure(!sure);
         update();
+    }
+
+    private void sure(boolean now) {
+        sure = now;
+        forget.setText(now ? R.string.forget_sure : R.string.forget);
+        handler.removeCallbacks(unsure);
+        if (now) handler.postDelayed(unsure, SURE_MS);
     }
 
     @Override
@@ -250,7 +312,7 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         errorUntil = System.currentTimeMillis() + ERROR_MS;
         watching = false;
         state.failed(error);
-        handler.removeCallbacks(hideMessage);
+        ready();
         handler.postDelayed(hideMessage, ERROR_MS);
     }
 
@@ -264,16 +326,23 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     @Override
     public void update() {
         if (server == null && !watching && cast == null) return;
-        idle.setVisibility(watching ? View.GONE : View.VISIBLE);
+        boolean asking = codePanel.getVisibility() == View.VISIBLE;
+        idle.setVisibility(watching || asking ? View.GONE : View.VISIBLE);
+        FrameLayout.LayoutParams place = (FrameLayout.LayoutParams) codePanel.getLayoutParams();
+        int gravity = watching ? Gravity.TOP | Gravity.CENTER_HORIZONTAL : Gravity.CENTER;
+        if (place.gravity != gravity) {
+            place.gravity = gravity;
+            codePanel.setLayoutParams(place);
+        }
         frame.setVisibility(watching ? View.VISIBLE : View.GONE);
         if (!watching) {
             overlay.setVisibility(View.GONE);
             boolean paired = pairing.paired();
-            if (!paired) sure = false;
             forget.setVisibility(paired ? View.VISIBLE : View.GONE);
         }
         Player player = cast.player;
-        if (watching && player.isPlaying()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        boolean waiting = !watching && SystemClock.elapsedRealtime() - readyAt < READY_MS - 1_000;
+        if (watching && player.isPlaying() || waiting) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else if (!watching || !player.getPlayWhenReady()) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         String text = null;
@@ -288,8 +357,11 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         } else if (watching && player.getPlaybackState() == Player.STATE_BUFFERING && overlay.getVisibility() != View.VISIBLE) {
             text = getString(R.string.loading);
         } else if (watching && cast.noSound) {
-            text = getString(R.string.no_sound);
+            if (noSoundAt == 0) noSoundAt = SystemClock.elapsedRealtime();
+            if (SystemClock.elapsedRealtime() - noSoundAt < NO_SOUND_MS) text = getString(R.string.no_sound);
         }
+        // Not over the title and the time.
+        message.setTranslationY(overlay.getVisibility() == View.VISIBLE ? overlay.getPaddingTop() - overlay.getHeight() : 0);
         message.setVisibility(text == null ? View.GONE : View.VISIBLE);
         message.setText(text);
         message.setTextColor(getColor(bad ? R.color.error_text : R.color.text));
@@ -362,10 +434,13 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         return true;
     }
 
-    /** First the overlay goes, then the stream, then the app. */
+    /** First the code goes, then the overlay, then the stream, then the app. */
     @Override
     public void onBackPressed() {
-        if (watching && overlay.getVisibility() == View.VISIBLE && cast.player.getPlayWhenReady()) overlay.setVisibility(View.GONE);
+        if (codePanel.getVisibility() == View.VISIBLE) {
+            pairing.dismiss(System.currentTimeMillis());
+            showCode(null);
+        } else if (watching && overlay.getVisibility() == View.VISIBLE && cast.player.getPlayWhenReady()) overlay.setVisibility(View.GONE);
         else if (watching) leave();
         else super.onBackPressed();
     }

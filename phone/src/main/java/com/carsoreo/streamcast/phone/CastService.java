@@ -16,6 +16,9 @@ import android.widget.Toast;
 import com.carsoreo.streamcast.link.Stream;
 import com.carsoreo.streamcast.link.TvLink;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 /** Keeps the session going while the phone's screen is off, with a small remote in the notification. */
 public final class CastService extends Service implements Session.Listener {
 
@@ -27,13 +30,16 @@ public final class CastService extends Service implements Session.Listener {
         Stream stream;
         long linkAt;
         String page;
+        boolean onTv;
     }
 
     // One process, one main thread: the activity and the service hand things over here.
     private static Order order;
     private static Session session;
     private static Runnable watcher;
+    private static CastService running;
 
+    private Store store;
     private String shown;
 
     /** What is on the TV now, or null. */
@@ -48,7 +54,24 @@ public final class CastService extends Service implements Session.Listener {
 
     /** @param linkAt when the page asked for the link */
     static void play(Context context, TvLink tv, Stream stream, long linkAt, String page) {
+        start(context, tv, stream, linkAt, page, false);
+    }
+
+    /** Goes on with what {@link Session#save} kept and the TV still plays. */
+    static void resume(Context context, TvLink tv, JSONObject saved) throws JSONException {
+        start(context, tv, Stream.parse(saved.getJSONObject("stream")), saved.getLong("linkAt"), saved.optString("page", null), true);
+    }
+
+    /** Before the permission was given, Android dropped the notification. */
+    static void notifyAgain() {
+        if (running == null) return;
+        running.shown = null;
+        running.changed();
+    }
+
+    private static void start(Context context, TvLink tv, Stream stream, long linkAt, String page, boolean onTv) {
         order = new Order();
+        order.onTv = onTv;
         order.tv = tv;
         order.stream = stream;
         order.linkAt = linkAt;
@@ -63,6 +86,8 @@ public final class CastService extends Service implements Session.Listener {
     @Override
     public void onCreate() {
         super.onCreate();
+        running = this;
+        store = new Store(this);
         NotificationChannel channel = new NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW);
         channel.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
@@ -77,8 +102,8 @@ public final class CastService extends Service implements Session.Listener {
             order = null;
             Session before = session;
             session = null;
-            if (before != null) before.end();
-            session = new Session(this, next.tv, next.stream, next.linkAt, next.page, this);
+            if (before != null) before.end(true);
+            session = new Session(this, next.tv, next.stream, next.linkAt, next.page, next.onTv, this);
             changed();
         } else if (session == null) {
             stopSelf();
@@ -105,8 +130,23 @@ public final class CastService extends Service implements Session.Listener {
     }
 
     @Override
-    public void ended() {
+    public void notStopped() {
+        Toast.makeText(this, R.string.no_tv, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void renewed() {
+        try {
+            if (session != null) store.cast(session.save().toString());
+        } catch (JSONException e) {
+            store.cast(null);
+        }
+    }
+
+    @Override
+    public void ended(boolean over) {
         if (session != null) {
+            if (over) store.cast(null);
             session = null;
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
@@ -117,7 +157,8 @@ public final class CastService extends Service implements Session.Listener {
     @Override
     public void onDestroy() {
         super.onDestroy();
-        if (session != null) session.end();
+        running = null;
+        if (session != null) session.end(false);
     }
 
     /** One or two words for what the TV is doing. */

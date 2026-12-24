@@ -40,7 +40,7 @@ public final class Stream {
         return all;
     }
 
-    JSONObject toJson() {
+    public JSONObject toJson() {
         JSONObject byHost = new JSONObject();
         for (Map.Entry<String, Map<String, String>> host : hosts.entrySet()) byHost.put(host.getKey(), new JSONObject(host.getValue()));
         return new JSONObject().put("id", id).put("url", url).put("kind", kind.name()).put("title", title)
@@ -48,7 +48,7 @@ public final class Stream {
     }
 
     /** @throws JSONException when anything in it is not as {@link #toJson} makes it */
-    static Stream parse(JSONObject json) throws JSONException {
+    public static Stream parse(JSONObject json) throws JSONException {
         String url = json.getString("url");
         if (!Urls.isWeb(url) || url.length() > 16_384) throw new JSONException("no web address");
         Media.Kind kind;

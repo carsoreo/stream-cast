@@ -38,13 +38,20 @@ class PageWatch extends WebViewClient {
     /** Service workers belong to no WebView: what they ask for counts for the page that loads out of sight, else for the one in the browser. */
     static volatile PageWatch hidden, visible;
 
-    final Found found;
+    /** What the page on the screen has asked for. */
+    volatile Found found;
+    /** For the page that is on its way; it may never come, a download for example. */
+    private volatile Found next;
+    private volatile boolean reload;
+    private volatile String current;
+    private final String app;
     private final String userAgent;
     private final Set<JavaScriptReplyProxy> frames = new HashSet<>();
 
     @SuppressLint("SetJavaScriptEnabled")
     PageWatch(WebView web) {
-        found = new Found(web.getContext().getPackageName());
+        app = web.getContext().getPackageName();
+        found = new Found(app);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -104,8 +111,8 @@ class PageWatch extends WebViewClient {
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
         if (request.isForMainFrame()) {
-            found.newPage();
-            onFound(null);
+            reload = request.getUrl().toString().equals(current);
+            next = new Found(app);
         }
         return look(request);
     }
@@ -115,7 +122,13 @@ class PageWatch extends WebViewClient {
         String url = request.getUrl().toString();
         Map<String, String> headers = new HashMap<>(request.getRequestHeaders());
         if (!headers.containsKey("User-Agent")) headers.put("User-Agent", userAgent);
-        Found.Item item = found.request(url, headers, CookieManager.getInstance().getCookie(url), System.currentTimeMillis());
+        String cookie = CookieManager.getInstance().getCookie(url);
+        long now = System.currentTimeMillis();
+        Found coming = next;
+        // Until the new page is there nobody knows which of the two asks. What the old one had already is the old one's.
+        boolean both = coming != null && (reload || !found.has(url));
+        Found.Item item = found.request(url, headers, cookie, now);
+        if (both) coming.request(url, headers, cookie, now);
         if (item != null) onFound(item);
         return answer(url, item);
     }
@@ -126,6 +139,8 @@ class PageWatch extends WebViewClient {
         try {
             JSONObject said = new JSONObject(String.valueOf(message.getData()));
             if (said.optBoolean("touched")) tellFrames("free");
+            Found coming = next;
+            if (coming != null) coming.answer(said.optString("asked"), said.optString("type"), said.optString("head"));
             Found.Item item = found.answer(said.optString("asked"), said.optString("type"), said.optString("head"));
             if (item != null) onFound(item);
         } catch (JSONException e) {
@@ -136,6 +151,11 @@ class PageWatch extends WebViewClient {
     @Override
     public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
         frames.clear();
+        current = url;
+        Found coming = next;
+        next = null;
+        found = coming != null ? coming : new Found(app);
+        onFound(null);
     }
 
     /** Only web addresses: a page cannot start other apps. */
@@ -147,12 +167,12 @@ class PageWatch extends WebViewClient {
 
     @Override
     public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-        gone();
+        gone(detail.didCrash());
         return true;
     }
 
-    /** The page crashed, and its WebView cannot be used any more. */
-    void gone() {
+    /** Its WebView cannot be used any more. @param crashed false when Android needed the memory */
+    void gone(boolean crashed) {
     }
 
     private static String asset(Context context, String name) {

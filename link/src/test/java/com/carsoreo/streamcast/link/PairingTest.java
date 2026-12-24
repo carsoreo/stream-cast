@@ -58,6 +58,24 @@ public class PairingTest {
     }
 
     @Test
+    public void askedAgainTheCodeLastsLonger() {
+        Pairing pairing = new Pairing(new Memory());
+        String code = pairing.begin(0);
+        assertEquals(code, pairing.begin(Pairing.CODE_MS - 1));
+        assertNotNull(pairing.finish(code, Pairing.CODE_MS + 1));
+    }
+
+    @Test
+    public void sentAwayAtTheTv() {
+        Pairing pairing = new Pairing(new Memory());
+        String code = pairing.begin(0);
+        pairing.dismiss(1_000);
+        assertNull(pairing.finish(code, 2_000));
+        assertNull(pairing.begin(60_000));
+        assertNotNull(pairing.begin(61_000));
+    }
+
+    @Test
     public void guessingLocks() {
         long now = 0;
         for (int i = 0; i < Pairing.TRIES; i++) {

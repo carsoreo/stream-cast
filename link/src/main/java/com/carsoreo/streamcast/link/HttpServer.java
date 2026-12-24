@@ -7,6 +7,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -14,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -91,10 +93,13 @@ public final class HttpServer implements Closeable {
     private static final int LARGEST_HEAD = 32_768;
     private static final int LARGEST_BODY = 512 * 1024;
     private static final int READ_MS = 10_000;
+    /** One device must not take all the workers. */
+    private static final int MOST_PER_ADDRESS = 12;
 
     private final ServerSocket socket;
     private final Handler handler;
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(0, 32, 30, TimeUnit.SECONDS, new SynchronousQueue<>());
+    private final Map<InetAddress, Integer> open = new ConcurrentHashMap<>();
 
     /** @param at port 0 for any free one */
     public HttpServer(InetSocketAddress at, Handler handler) throws IOException {
@@ -136,12 +141,29 @@ public final class HttpServer implements Closeable {
                 pause();          // out of file handles, most likely
                 continue;
             }
+            InetAddress from = client.getInetAddress();
+            if (open.merge(from, 1, Integer::sum) > MOST_PER_ADDRESS) {
+                left(from);
+                close(client);
+                continue;
+            }
             try {
-                workers.execute(() -> serve(client));
+                workers.execute(() -> {
+                    try {
+                        serve(client);
+                    } finally {
+                        left(from);
+                    }
+                });
             } catch (RejectedExecutionException e) {
+                left(from);
                 close(client);
             }
         }
+    }
+
+    private void left(InetAddress from) {
+        open.computeIfPresent(from, (address, n) -> n > 1 ? n - 1 : null);
     }
 
     private void serve(Socket client) {
@@ -167,13 +189,14 @@ public final class HttpServer implements Closeable {
         }
     }
 
-    /** Null when it is no proper request. */
+    /** Null when it is no proper request, or when it takes too long: a byte now and then would hold a worker for days. */
     static Request read(InputStream in) throws IOException {
+        long until = System.nanoTime() + READ_MS * 1_000_000L;
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         int inARow = 0;
         while (inARow < 2) {
             int b = in.read();
-            if (b < 0 || bytes.size() >= LARGEST_HEAD) return null;
+            if (b < 0 || bytes.size() >= LARGEST_HEAD || System.nanoTime() > until) return null;
             if (b == '\n') inARow++;
             else if (b != '\r') inARow = 0;
             bytes.write(b);
@@ -196,7 +219,7 @@ public final class HttpServer implements Closeable {
         request.body = new byte[Integer.parseInt(length)];
         for (int at = 0; at < request.body.length; ) {
             int n = in.read(request.body, at, request.body.length - at);
-            if (n < 0) return null;
+            if (n < 0 || System.nanoTime() > until) return null;
             at += n;
         }
         return request;

@@ -3,8 +3,11 @@ package com.carsoreo.streamcast.phone;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -16,6 +19,7 @@ import com.carsoreo.streamcast.link.PrivateAddress;
 import com.carsoreo.streamcast.link.TvLink;
 import com.carsoreo.streamcast.link.TvServer;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -39,11 +43,16 @@ final class Connector {
         void run(T result, IOException error);
     }
 
+    /** What is kept holds the cookies of the stream. */
+    private static final long KEEP_MS = 12 * 3_600_000L;
+
     private final Activity activity;
     private final Store store;
     private final ExecutorService calls = Executors.newCachedThreadPool();
     private TvFinder finder;
     private AlertDialog dialog;
+    /** A code is on its way: the fourth digit sends it, and OK would send it again. */
+    private boolean sending;
 
     Connector(Activity activity, Store store) {
         this.activity = activity;
@@ -63,6 +72,42 @@ final class Connector {
             if (error == null && tv != null && id.equals(tv.id) && tv.known) use(tv, ready);
             else choose(ready);
         });
+    }
+
+    /** After Android has closed the app: goes on with what is still on the TV. Says nothing when there is no TV. */
+    void resume() {
+        String kept = store.cast();
+        if (kept == null || CastService.session() != null) return;
+        in(() -> {
+            try {
+                JSONObject saved = new JSONObject(kept);
+                if (System.currentTimeMillis() - saved.getLong("linkAt") > KEEP_MS) return null;
+                Tv tv = link(saved.getString("tv"));
+                if (!tv.known) return null;
+                JSONObject now = new TvLink(tv.address, tv.token).state(0, 0);
+                return saved.getJSONObject("stream").getString("id").equals(now.optString("id")) && !now.optString("state").equals("error") ? new Kept(saved, tv) : null;
+            } catch (JSONException e) {
+                return null;
+            }
+        }, (found, error) -> {
+            if (error != null && !(error instanceof TvLink.Refused) || CastService.session() != null || !kept.equals(store.cast())) return;
+            try {
+                if (found == null) store.cast(null);
+                else CastService.resume(activity, new TvLink(found.tv.address, found.tv.token), found.saved);
+            } catch (JSONException e) {
+                store.cast(null);
+            }
+        });
+    }
+
+    private static final class Kept {
+        final JSONObject saved;
+        final Tv tv;
+
+        Kept(JSONObject saved, Tv tv) {
+            this.saved = saved;
+            this.tv = tv;
+        }
     }
 
     void close() {
@@ -150,11 +195,31 @@ final class Connector {
         LinearLayout list = column();
         EditText code = field(R.string.code, InputType.TYPE_CLASS_NUMBER);
         code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+        code.setHint(null);          // the title says it
+        code.setContentDescription(activity.getString(R.string.code));
+        code.setGravity(Gravity.CENTER);
         code.setTextSize(28);
         code.setLetterSpacing(0.3f);
+        code.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                if (text.length() == 4) dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            }
+        });
         list.addView(code);
         show(R.string.code, list, () -> {
+            if (code.length() < 4 || sending) return false;
+            sending = true;
             in(() -> new TvLink(tv.address, null).pair(code.getText().toString()), (token, error) -> {
+                sending = false;
                 if (error == null) {
                     dialog.dismiss();
                     tv.token = token;
@@ -162,6 +227,7 @@ final class Connector {
                     use(tv, ready);
                 } else {
                     code.setText("");
+                    code.requestFocus();
                     say(error instanceof TvLink.Refused ? R.string.wrong_code : R.string.no_tv);
                 }
             });
@@ -198,6 +264,10 @@ final class Connector {
         field.setHint(hint);
         field.setInputType(type);
         field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        field.setOnEditorActionListener((v, action, event) -> {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            return true;
+        });
         field.setBackgroundResource(R.drawable.button_quiet);
         field.setPadding(dp(16), dp(12), dp(16), dp(12));
         field.setHintTextColor(activity.getColor(R.color.text_quiet));

@@ -37,6 +37,8 @@ final class Refresher {
     private static final int GIVE_UP_MS = 40_000;
     /** The same host but another file name: something better may follow. */
     private static final int BETTER_MS = 4_000;
+    /** The same file name in another folder: a new token, or another channel of the page. */
+    private static final int OTHERS_MS = 2_000;
 
     private static final String START_VIDEOS = "setInterval(function(){document.querySelectorAll('video').forEach(function(v){v.muted=true;"
             + "if(v.paused){var p=v.play();if(p)p.catch(function(){})}})},1500)";
@@ -70,7 +72,7 @@ final class Refresher {
             }
 
             @Override
-            void gone() {
+            void gone(boolean crashed) {
                 finish(null);
             }
         };
@@ -115,11 +117,12 @@ final class Refresher {
         if (finished) return;
         Found.Item item = Found.successor(old.url, old.kind, watch.found.all());
         if (item == null) return;
-        if (Found.sameName(old.url, item.url)) take(item);
+        int sameness = Found.sameness(old.url, item.url);
+        if (sameness == 2) take(item);
         else handler.postDelayed(() -> {
             Found.Item best = Found.successor(old.url, old.kind, watch.found.all());
             if (!finished && best != null) take(best);          // null when the page has loaded itself again meanwhile
-        }, BETTER_MS);
+        }, sameness == 1 ? OTHERS_MS : BETTER_MS);
     }
 
     /** Some sites change the host and the file name every time. */

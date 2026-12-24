@@ -26,9 +26,12 @@ public final class Relay implements Closeable {
     /** Only what a playlist named can be asked for: this is no way into the rest of the network. */
     private final List<String> origins = new ArrayList<>();
     private volatile Fetch.Headers headers;
+    /** The phone's address that the TV was given. */
+    public final InetAddress address;
 
     /** @param own the phone's address as the TV reaches it */
     public Relay(InetAddress own) throws IOException {
+        address = own;
         server = new HttpServer(new InetSocketAddress(own, 0), this::handle);
         String host = own.getHostAddress();
         this.own = "http://" + (own instanceof Inet6Address ? "[" + host + "]" : host) + ":" + server.port() + "/" + secret + "/";

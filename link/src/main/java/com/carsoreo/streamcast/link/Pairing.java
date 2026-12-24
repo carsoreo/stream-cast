@@ -41,13 +41,11 @@ public final class Pairing {
         this.store = store;
     }
 
-    /** The code to show, the same one until it runs out. Null after too many wrong ones: then there is a wait, longer each time. */
+    /** The code to show, the same one until it runs out, two minutes after the last call. Null after too many wrong ones: then there is a wait, longer each time. */
     public synchronized String begin(long now) {
         if (now < lockedUntil) return null;
-        if (code(now) == null) {
-            code = String.format(Locale.ROOT, "%04d", random.nextInt(10_000));
-            codeUntil = now + CODE_MS;
-        }
+        if (code(now) == null) code = String.format(Locale.ROOT, "%04d", random.nextInt(10_000));
+        codeUntil = now + CODE_MS;
         return code;
     }
 
@@ -81,6 +79,12 @@ public final class Pairing {
 
     public synchronized void cancel() {
         code = null;
+    }
+
+    /** Somebody at the TV does not want it: nobody can put a code on the screen again for a minute. */
+    public synchronized void dismiss(long now) {
+        code = null;
+        lockedUntil = Math.max(lockedUntil, now + FIRST_LOCK_MS);
     }
 
     public synchronized boolean knows(String token) {

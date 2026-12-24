@@ -29,7 +29,10 @@ New windows and tabs that a page opens are blocked; **Open** shows the last one 
 | OK | Pause, play |
 | Left, right | 10 seconds back, on |
 | Down | Back to live |
-| Back | Stop |
+| Back | Stop; with a code on the screen, send that away |
+
+The TV can be found for as long as its app is open. It keeps the screen on for half an hour while it waits. After Home or standby
+the stream is still there, paused where it was. When Android closes the phone app, the remote is back the next time it is opened.
 
 ## Build
 
@@ -127,10 +130,13 @@ with this `id` is no longer on), 429 `wait`.
 
 - Only private addresses are answered, and the phone connects to no others
 - Without a token nobody can start or stop anything, or see what is on. The TV keeps hashes of the tokens; **Forget phones** deletes them
-- Five wrong codes lock pairing for a minute, then two, up to an hour
+- Five wrong codes lock pairing for a minute, then two, up to an hour. **Back** on the TV sends a code away, and no new one comes for a minute
 - Requests from pages in a browser are refused
+- What is on the TV is kept on the phone with its cookies, for twelve hours at most, until it is stopped
 - Cookies only go to the host they are for, also after a redirect. Neither app writes a log
-- The relay on the phone has a secret address, runs only while it is needed, and passes on only the hosts that the stream names
+- The relay on the phone has a secret address, runs only while it is needed, and passes on only the hosts that the stream names. Only the
+  sites of the stream and its page get the browser's cookies
+- One device can hold 12 connections, and a request has 10 seconds
 
 Between phone and TV nothing is encrypted: somebody who can read or change what goes through your Wi-Fi can get the cookies of the
 stream and the token.
