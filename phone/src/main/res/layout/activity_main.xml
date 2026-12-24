@@ -37,6 +37,18 @@
             android:textSize="15sp" />
 
         <ImageButton
+            android:id="@+id/list"
+            style="@style/Icon"
+            android:contentDescription="@string/page_streams"
+            android:src="@drawable/ic_list" />
+
+        <ImageButton
+            android:id="@+id/saved"
+            style="@style/Icon"
+            android:contentDescription="@string/saved"
+            android:src="@drawable/ic_star" />
+
+        <ImageButton
             android:id="@+id/reload"
             style="@style/Icon"
             android:contentDescription="@string/reload"
@@ -99,6 +111,72 @@
                 style="@style/Button"
                 android:layout_marginTop="24dp"
                 android:text="@string/reload" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/page"
+            android:clickable="true"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:minHeight="64dp"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="12dp"
+                android:paddingVertical="8dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/panel_title"
+                        style="@style/Text.Bold"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textSize="20sp" />
+
+                    <TextView
+                        android:id="@+id/panel_status"
+                        style="@style/Text.Quiet"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/panel_save"
+                    style="@style/Button"
+                    android:layout_marginStart="12dp"
+                    android:text="@string/save_page" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <ListView
+                    android:id="@+id/panel_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:divider="@null" />
+
+                <TextView
+                    android:id="@+id/panel_empty"
+                    style="@style/Text.Quiet"
+                    android:layout_gravity="center" />
+            </FrameLayout>
         </LinearLayout>
     </FrameLayout>
 

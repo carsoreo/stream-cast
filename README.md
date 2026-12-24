@@ -24,6 +24,32 @@ itself (mDNS); if not, type the address that the TV shows.
 
 New windows and tabs that a page opens are blocked; **Open** shows the last one after all.
 
+### Pages with many streams
+
+The **list button** opens the links of a page where nobody sees them, four at a time, and tries the streams it finds there. Those that play
+are listed first: tap one to play it on the TV. Dead ones go into one line at the end, **6 without a stream**; a tap on that shows them. A
+tap on a link that was not checked yet checks it next. A long press opens the page.
+
+"Plays" means that the playlist, its key and a piece of the picture came with the headers the TV sends, and that a live playlist moves on.
+Left out are playlists without a picture behind them, those that stand still, and protected streams.
+
+It goes up to three pages down. That does not become thousands of pages, because only links count that the page before did not have: menus
+and lists are the same on every page of a site. It also stops at the first stream that plays, takes 12 links behind each link at most, and
+150 pages in all. Of a very long page the first 60 links are checked, the others when tapped. Links to addresses at home, and those that
+log out or delete something, are never opened by themselves.
+
+The **star** has the saved pages. A tap on one opens its list right away; a long press opens only the page, renames or removes it.
+
+### Advertising
+
+Known advertising networks are not loaded, cannot take the browser elsewhere, and their windows are
+not even offered. A long press on **Reload** allows them on a site that does not work without, and blocks them again.
+
+The names are in `phone/src/main/assets`: `ads.txt`, a short list of our own, and `popupads.txt`, the
+[Pop-Up Ads list by HaGeZi](https://github.com/hagezi/dns-blocklists) (72,628 names, version 2026.1223.2245.07), which is under the
+[GPL 3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE): whoever passes the app on has to keep to that. For a newer one,
+replace the file with `wildcard/popupads-onlydomains.txt` from there and build again.
+
 | TV remote | |
 |---|---|
 | OK | Pause, play |
@@ -75,7 +101,8 @@ cookie. Open `http://<computer>:8080` in the phone app.
 | Live, address without .m3u8 | Found by the content type |
 | Live, only for the device that opened the page | The TV is refused: has to go through the phone |
 | Video, HLS / DASH / MP4 | One minute |
-| Pop-ups | A link to a new tab, a window by a tap, one by itself |
+| Pop-ups | A link to a new tab, one to advertising, a window by a tap, one by itself |
+| Hub | Links to all of these, some dead or protected ones, and one that leads past advertising to a stream three pages down |
 
 `--expires 60` lets links run out after a minute, `--refuse-with 410` changes what they answer then, `--window 3` makes the live
 window shorter. The server prints every request and why it was refused, without cookies or tokens.
@@ -144,6 +171,7 @@ stream and the token.
 ## Not there yet
 
 - The TV can only be reached while its app is open
+- The list misses streams that only start after a tap on the page, links that are not links but scripts, and lists in a frame of another site
 - No subtitles to choose, and no choice of quality or sound track
 - Pages that need a tap before they ask for their stream cannot be reloaded in the background when that tap does more than start a
   video

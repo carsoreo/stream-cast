@@ -37,6 +37,8 @@ class PageWatch extends WebViewClient {
 
     /** Service workers belong to no WebView: what they ask for counts for the page that loads out of sight, else for the one in the browser. */
     static volatile PageWatch hidden, visible;
+    /** Pages that {@link LinkCheck} has open. With several at once nobody knows which one a service worker asks for, so then it counts for none. */
+    static volatile int checks;
 
     /** What the page on the screen has asked for. */
     volatile Found found;
@@ -44,6 +46,8 @@ class PageWatch extends WebViewClient {
     private volatile Found next;
     private volatile boolean reload;
     private volatile String current;
+    /** The page that is there or on its way. */
+    private volatile String top;
     private final String app;
     private final String userAgent;
     private final Set<JavaScriptReplyProxy> frames = new HashSet<>();
@@ -79,7 +83,7 @@ class PageWatch extends WebViewClient {
         ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
-                PageWatch page = hidden != null ? hidden : visible;
+                PageWatch page = hidden != null ? hidden : checks > 0 ? null : visible;
                 return page == null ? null : page.look(request);
             }
         });
@@ -110,7 +114,10 @@ class PageWatch extends WebViewClient {
 
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-        if (request.isForMainFrame()) {
+        if (!request.isForMainFrame()) {
+            if (Ads.is(request.getUrl().toString(), top)) return Ads.nothing();
+        } else {
+            top = request.getUrl().toString();
             reload = request.getUrl().toString().equals(current);
             next = new Found(app);
         }
@@ -151,18 +158,18 @@ class PageWatch extends WebViewClient {
     @Override
     public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
         frames.clear();
-        current = url;
+        current = top = url;          // after a redirect, nobody has asked about this one
         Found coming = next;
         next = null;
         found = coming != null ? coming : new Found(app);
         onFound(null);
     }
 
-    /** Only web addresses: a page cannot start other apps. */
+    /** Only web addresses: a page cannot start other apps. And none that lead away to advertising. */
     @Override
     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
         String scheme = request.getUrl().getScheme();
-        return !"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme);
+        return !"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme) || Ads.is(request.getUrl().toString(), top);
     }
 
     @Override
@@ -175,7 +182,7 @@ class PageWatch extends WebViewClient {
     void gone(boolean crashed) {
     }
 
-    private static String asset(Context context, String name) {
+    static String asset(Context context, String name) {
         try (InputStream in = context.getAssets().open(name)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[8_192];

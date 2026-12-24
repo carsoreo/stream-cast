@@ -23,6 +23,10 @@ MODES = {
     "file": "Video, MP4",
     "hidden": "Live, address without .m3u8",
     "bound": "Live, only for the device that opened the page",
+    "gone": "Over: a playlist without its segments",
+    "frozen": "Over: a playlist that stands still",
+    "page": "Over: a page in place of the segments",
+    "drm": "Live, protected",
 }
 
 
@@ -104,9 +108,9 @@ class Site:
             return self.refuse_with, "ran out"
         return None
 
-    def live(self, folder, extension):
+    def live(self, folder, extension, frozen=False):
         """The last few segments of a clip that starts over for ever."""
-        newest = int((self.clock() - self.start) / SEGMENT) - 1
+        newest = 900 if frozen else int((self.clock() - self.start) / SEGMENT) - 1
         first = newest - self.window + 1
         lines = ["#EXTM3U", "#EXT-X-VERSION:7", f"#EXT-X-TARGETDURATION:{SEGMENT}", f"#EXT-X-MEDIA-SEQUENCE:{first}", f"#EXT-X-DISCONTINUITY-SEQUENCE:{(first - 1) // self.count}"]
         if folder == "aes":
@@ -149,7 +153,14 @@ class Site:
             if folder != "aes":
                 return kind, stored
         if name == "list.m3u8":
-            return kind, self.live(folder, "ts" if folder == "aes" else "m4s")
+            text = self.live(folder, "ts" if folder == "aes" else "m4s", mode == "frozen")
+            return kind, text.replace("#EXT-X-MAP", '#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",URI="data:,x"\n#EXT-X-MAP') if mode == "drm" else text
+        if mode == "gone":
+            return None
+        if mode == "page":
+            return "text/html", b"<!DOCTYPE html><title>Gone</title>"
+        if mode == "frozen" and "." in name and name != "init.mp4":
+            return kind, f"{folder}/{int(name.split('.')[0]) % self.count}.{name.split('.')[1]}"
         if name == "init.mp4":
             return kind, f"{folder}/init.mp4"
         stored = self.segment(name) if "." in name else None
@@ -161,6 +172,28 @@ PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="wi
 <h2>{title}</h2>{body}"""
 
 
+# As such pages are: menus, links that only say "Watch", a picture and a title for one page, links that come later, and some that lead nowhere.
+HUB = """<nav><a href="/">Start</a><a href="/login">Login</a><a href="/popups">News</a></nav>
+<h3>Football</h3>
+<table><tr><td>19:00</td><td>North - South</td><td><a href="/watch/live">Watch</a></td></tr>
+<tr><td>21:00</td><td>East - West</td><td><a href="/watch/aes">Link 1</a> <a href="/framed">Link 2</a></td></tr></table>
+<h3>Films</h3>
+<a href="/watch/vod"><img alt="" width="40" height="20"></a><a href="/watch/vod">The Long Clip</a>
+<a href="/watch/file">The Short Clip</a><a href="/watch/hidden">No Ending</a><a href="/dead">Over since yesterday</a><a href="/watch/gone">Without a picture</a><a href="/watch/frozen">Stands still</a><a href="/watch/page">A page for a picture</a><a href="/watch/drm">Protected</a><a href="/match">Three pages away</a><a href="/popups">Forum</a>
+<a href="/watch/dash" style="display:none">Not to be seen</a><a href="https://t.me/example">Telegram</a>
+<div id="late"></div><script>setTimeout(function(){document.getElementById('late').innerHTML='<a href="/watch/dash">Comes later</a>'},1000)</script>
+<footer><a href="/privacy">Privacy</a></footer>"""
+
+
+# Further down: a page with a list of links, one of them to a page that is in the way.
+WAY = {
+    "/match": '<h2>Upper - Lower</h2><a href="/news">News</a><a href="/wall">Link 1</a><a href="/watch/bound">Link 2</a>',
+    "/wall": '<script src="https://a.popads.net/x.js"></script><script>setTimeout(function(){location.href="https://www.popads.net/go"},300)</script><a href="https://www.popads.net/win">You have won</a><a href="/watch/live?from=wall">Continue</a>',
+    "/news": '<a href="/news/1">First</a><a href="/news/2">Second</a>',
+    "/news/1": "Nothing new", "/news/2": "Nothing new",
+}
+
+
 class Pages(http.server.BaseHTTPRequestHandler):
     site, stream_port, quiet = None, 8081, False
 
@@ -168,13 +201,23 @@ class Pages(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         mode = path[len("/watch/"):] if path.startswith("/watch/") else None
         if path == "/":
-            body = "".join(f'<a href="/watch/{m}">{html.escape(t)}</a>' for m, t in MODES.items()) + '<a href="/popups">Pop-ups</a>'
+            body = "".join(f'<a href="/watch/{m}">{html.escape(t)}</a>' for m, t in MODES.items()) + '<a href="/popups">Pop-ups</a><a href="/hub">Hub</a>'
             self.reply(200, "text/html", PAGE.format(title="Test streams", body=body))
+        elif path == "/hub":
+            cookies = dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p)
+            cookie = self.site.visit(cookies.get("seat"), self.headers.get("User-Agent"), self.client_address[0])
+            self.reply(200, "text/html", PAGE.format(title="Hub", body=HUB), {"Set-Cookie": f"seat={cookie}; Path=/; HttpOnly"})
+        elif path in WAY:
+            self.reply(200, "text/html", PAGE.format(title=path[1:].title(), body='<nav><a href="/hub">Hub</a><a href="/news">News</a></nav>' + WAY[path]))
+        elif path in ("/dead", "/framed"):
+            link = f"http://{self.headers.get('Host', 'localhost').rsplit(':', 1)[0]}:{self.stream_port}/s/0-0/live/master.m3u8"
+            body = f'<video id="v"></video><p id="s"></p><script src="/player.js"></script><script>play("live", {link!r})</script>' if path == "/dead" else '<iframe src="/watch/live" allow="autoplay"></iframe>'
+            self.reply(200, "text/html", PAGE.format(title=path[1:].title(), body=body))
         elif path == "/player.js":
             with open(os.path.join(HERE, "player.js"), encoding="utf8") as f:
                 self.reply(200, "text/javascript", f.read())
         elif path == "/popups":
-            self.reply(200, "text/html", PAGE.format(title="Pop-ups", body="""<a href="/" target="_blank">Link to a new tab</a>
+            self.reply(200, "text/html", PAGE.format(title="Pop-ups", body="""<a href="/" target="_blank">Link to a new tab</a><a href="https://www.popads.net/win" target="_blank">Advertising in a new tab</a><a href="https://0.07c225f3.online/win" target="_blank">Advertising from the long list</a>
                 <a href="#" onclick="window.open('/?popup');return false">Window by a tap</a><script>setTimeout(function(){window.open('/?by-itself')},1000)</script>"""))
         elif mode in MODES:
             cookies = dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p)

@@ -55,6 +55,8 @@ final class Session {
     private final Context context;
     private final TvLink tv;
     private final String page;
+    /** The page that led to that one, or null. */
+    private final String from;
     private final Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService calls = Executors.newSingleThreadExecutor();
@@ -85,12 +87,13 @@ final class Session {
     volatile boolean watched;
 
     @SuppressWarnings("deprecation")          // the mode that replaces it only works while the app is on the screen
-    Session(Context context, TvLink tv, Stream stream, long linkAt, String page, boolean onTv, Listener listener) {
+    Session(Context context, TvLink tv, Stream stream, long linkAt, String page, String from, boolean onTv, Listener listener) {
         this.context = context;
         this.tv = tv;
         this.stream = stream;
         this.linkAt = linkAt;
         this.page = page;
+        this.from = from;
         this.listener = listener;
         awake = context.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "streamcast:session");
         wifi = context.getSystemService(WifiManager.class).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "streamcast:relay");
@@ -104,7 +107,7 @@ final class Session {
 
     /** Enough to go on later. */
     JSONObject save() throws JSONException {
-        return new JSONObject().put("tv", tv.address).put("stream", stream.toJson()).put("linkAt", linkAt).put("page", page);
+        return new JSONObject().put("tv", tv.address).put("stream", stream.toJson()).put("linkAt", linkAt).put("page", page).put("from", from);
     }
 
     String title() {
@@ -329,7 +332,7 @@ final class Session {
             case FRESH:
                 if (refresher != null) refresher.cancel();
                 noLink = false;
-                refresher = new Refresher(context, page, stream, fresh -> {
+                refresher = new Refresher(context, page, from, stream, fresh -> {
                     refresher = null;
                     if (ended) return;
                     if (fresh == null) {

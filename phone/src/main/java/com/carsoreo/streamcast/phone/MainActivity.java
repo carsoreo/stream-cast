@@ -29,13 +29,17 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.carsoreo.streamcast.link.Found;
 import com.carsoreo.streamcast.link.Stream;
 import com.carsoreo.streamcast.link.Typed;
 import com.carsoreo.streamcast.link.Urls;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** The browser, and the remote while something is on the TV. */
@@ -49,6 +53,7 @@ public final class MainActivity extends Activity {
     private Connector connector;
     private WebView web;
     private PageWatch watch;
+    private Panel panel;
     private FrameLayout page;
     private EditText address;
     private ProgressBar progress;
@@ -71,6 +76,7 @@ public final class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         store = new Store(this);
         connector = new Connector(this, store);
+        Ads.load(this);
         page = findViewById(R.id.page);
         address = findViewById(R.id.address);
         progress = findViewById(R.id.progress);
@@ -91,9 +97,18 @@ public final class MainActivity extends Activity {
         noticeReload = findViewById(R.id.notice_reload);
 
         findViewById(R.id.back).setOnClickListener(v -> onBackPressed());
-        findViewById(R.id.reload).setOnClickListener(v -> reload());
+        findViewById(R.id.list).setOnClickListener(v -> panel.toggleStreams());
+        findViewById(R.id.saved).setOnClickListener(v -> panel.toggleSaved());
+        findViewById(R.id.reload).setOnClickListener(v -> {
+            if (!panel.reload()) reload();
+        });
+        findViewById(R.id.reload).setOnLongClickListener(v -> {
+            switchAds();
+            return true;
+        });
         noticeReload.setOnClickListener(v -> reload());
         address.setOnEditorActionListener((v, action, event) -> {
+            panel.hide();
             open(Typed.address(address.getText().toString()));
             return true;
         });
@@ -102,9 +117,9 @@ public final class MainActivity extends Activity {
             open(popupUrl);
         });
         findViewById(R.id.found_list).setOnClickListener(v -> chooseStream());
-        findViewById(R.id.cast).setOnClickListener(v -> cast(watch.found, first(), false));
+        findViewById(R.id.cast).setOnClickListener(v -> castFirst(false));
         findViewById(R.id.cast).setOnLongClickListener(v -> {
-            cast(watch.found, first(), true);
+            castFirst(true);
             return true;
         });
         remotePause.setOnClickListener(v -> {
@@ -137,9 +152,39 @@ public final class MainActivity extends Activity {
 
         PageWatch.watchServiceWorkers();
         startBrowser();
+        panel = new Panel(this, store, new Panel.Browser() {
+            @Override
+            public WebView web() {
+                return web;
+            }
+
+            @Override
+            public String title() {
+                return MainActivity.this.title();
+            }
+
+            @Override
+            public void open(String url, String from) {
+                MainActivity.this.open(url, from);
+            }
+
+            @Override
+            public void play(Found among, Found.Item item, String title, String page, String from) {
+                cast(among, item, title, page, from, false);
+            }
+
+            @Override
+            public void panelChanged() {
+                page.setImportantForAccessibility(panel.visible() ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                showFound();
+            }
+        });
         // Opened again from the list of recent apps, the page shared back then is no longer the one to show.
         boolean again = saved != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
-        if (again || !openShared(getIntent())) open(store.page());
+        if (again || !openShared(getIntent())) {
+            open(store.page());
+            if (saved == null && !store.saved().pages.isEmpty()) panel.showSaved();
+        }
         if (store.page() == null && web.getUrl() == null) showNotice(R.string.start, 0);
         arrange();
     }
@@ -153,6 +198,7 @@ public final class MainActivity extends Activity {
     private boolean openShared(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return false;
         String url = Typed.address(intent.getStringExtra(Intent.EXTRA_TEXT));
+        if (url != null) panel.hide();
         open(url);
         return url != null;
     }
@@ -166,6 +212,7 @@ public final class MainActivity extends Activity {
         web.onResume();
         if (later != null) open(later);
         later = null;
+        panel.away(false);
         connector.resume();
     }
 
@@ -174,6 +221,7 @@ public final class MainActivity extends Activity {
         super.onStop();
         web.onPause();
         away = true;
+        panel.away(true);
         CastService.watch(null);
         if (CastService.session() != null) CastService.session().watched = false;
     }
@@ -214,7 +262,8 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
+        if (panel.visible()) panel.hide();
+        else if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }
 
@@ -234,6 +283,12 @@ public final class MainActivity extends Activity {
                 super.onPageStarted(view, url, icon);
                 popup.setVisibility(View.GONE);
                 notice.setVisibility(View.GONE);
+                panel.pageStarted(url);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                panel.pageFinished();
             }
 
             @Override
@@ -253,6 +308,7 @@ public final class MainActivity extends Activity {
             public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
                 if (!address.hasFocus()) address.setText(url);
                 store.page(url);
+                panel.pageStarted(url);          // also when only the part after the # is another one
             }
 
             @Override
@@ -269,8 +325,9 @@ public final class MainActivity extends Activity {
                 }
                 // A page that does it again would do it for ever, and nobody could type another address.
                 long now = SystemClock.elapsedRealtime();
-                boolean often = crashed && now - crashedAt < CRASH_MS;
-                if (crashed) crashedAt = now;
+                boolean own = crashed && !LinkCheck.maybeToBlame();
+                boolean often = own && now - crashedAt < CRASH_MS;
+                if (own) crashedAt = now;
                 if (often) {
                     store.page(null);
                     showNotice(R.string.page_failed, R.string.page_crashed);
@@ -307,7 +364,7 @@ public final class MainActivity extends Activity {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView probe, WebResourceRequest request) {
                         String url = request.getUrl().toString();
-                        if (Urls.isWeb(url)) blocked(url);
+                        if (Urls.isWeb(url) && !Ads.is(url, web.getUrl())) blocked(url);
                         return true;
                     }
 
@@ -325,11 +382,16 @@ public final class MainActivity extends Activity {
     }
 
     private void open(String url) {
+        open(url, null);
+    }
+
+    private void open(String url, String from) {
         address.clearFocus();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(address.getWindowToken(), 0);
         if (url == null) return;
         address.setText(url);
-        web.loadUrl(url);
+        if (from == null) web.loadUrl(url);
+        else web.loadUrl(url, Map.of("Referer", from));
     }
 
     /** What was typed counts when the page is not there. */
@@ -338,8 +400,23 @@ public final class MainActivity extends Activity {
         else web.reload();
     }
 
+    /** Some pages do not work without their advertising. */
+    private void switchAds() {
+        String url = web.getUrl();
+        if (!Urls.isWeb(url)) return;
+        Set<String> sites = new HashSet<>(store.adsAllowed());
+        boolean allow = !Ads.allowedOn(url);
+        if (allow) sites.add(Urls.host(url));
+        else sites.removeIf(site -> Urls.sameSite(site, Urls.host(url)));
+        store.adsAllowed(sites);
+        Ads.load(this);
+        Toast.makeText(this, allow ? R.string.ads_allowed : R.string.ads_blocked, Toast.LENGTH_SHORT).show();
+        if (!panel.reload()) reload();
+    }
+
     private void showNotice(int text, int why) {
         boolean failed = why != 0;
+        if (failed) panel.hide();
         noticeText.setText(text);
         if (failed) noticeWhy.setText(why);
         noticeWhy.setVisibility(failed ? View.VISIBLE : View.GONE);
@@ -357,15 +434,15 @@ public final class MainActivity extends Activity {
 
     // What the page has asked for
 
-    private Found.Item first() {
+    private void castFirst(boolean chooseTv) {
         List<Found.Item> all = watch.found.all();
-        return all.isEmpty() ? null : all.get(0);
+        if (!all.isEmpty()) cast(watch.found, all.get(0), title(), web.getUrl(), null, chooseTv);
     }
 
     private void showFound() {
         List<Found.Item> all = watch.found.all();
         boolean crowded = CastService.session() != null && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        foundPanel.setVisibility(all.isEmpty() || crowded ? View.GONE : View.VISIBLE);
+        foundPanel.setVisibility(all.isEmpty() || crowded || panel != null && panel.visible() ? View.GONE : View.VISIBLE);
         if (all.isEmpty()) return;
         foundName.setText(title());
         foundCount.setText(getString(R.string.found, all.size()));
@@ -385,21 +462,18 @@ public final class MainActivity extends Activity {
             String path = Urls.path(item.url);
             names[i] = item.kind + "  ·  " + Urls.host(item.url) + "\n" + path.substring(path.lastIndexOf('/') + 1);
         }
-        new AlertDialog.Builder(this).setTitle(R.string.streams).setItems(names, (d, i) -> cast(from, all.get(i), false)).show();
+        new AlertDialog.Builder(this).setTitle(R.string.streams).setItems(names, (d, i) -> cast(from, all.get(i), title(), web.getUrl(), null, false)).show();
     }
 
     /** @param among what the page had asked for when it was chosen: until there is a TV, another page may be open */
-    private void cast(Found among, Found.Item item, boolean chooseTv) {
-        if (item == null) return;
-        String from = web.getUrl();
-        String title = title();
+    private void cast(Found among, Found.Item item, String title, String page, String from, boolean chooseTv) {
         connector.connect(chooseTv, tv -> {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
             }
             Stream stream = among.stream(item, UUID.randomUUID().toString(), title);
             watch.pauseMedia();
-            CastService.play(this, tv, stream, item.at, from);
+            CastService.play(this, tv, stream, item.at, page, from);
         });
     }
 

@@ -1,0 +1,194 @@
+package com.carsoreo.streamcast.link;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Whether a stream would play on the TV: asks for the playlist, the key and a piece of the picture with the headers the TV gets.
+ * A page still asks for the playlist of a channel that is long over, so that alone says little.
+ */
+public final class StreamProbe {
+
+    private static final int LARGEST_PLAYLIST = 4 << 20;
+    private static final int SOME_BYTES = 2_048;
+    private static final int QUALITIES = 3;
+    private static final int LONGEST_WAIT_MS = 12_000;
+    private static final long GIVE_UP_MS = 40_000;
+    private static final Pattern DURATION = Pattern.compile("#EXT-X-TARGETDURATION:\\s*(\\d{1,4})");
+    private static final Pattern KEY = Pattern.compile("(?m)^#EXT-X-KEY:(.*)$");
+    private static final Pattern URI = Pattern.compile("URI=\"([^\"]+)\"");
+
+    private final Stream stream;
+    private final Fetch.Headers headers;
+    private final BooleanSupplier stopped;
+    private final long since = System.nanoTime();
+
+    /** @param page where the stream was found */
+    private StreamProbe(Stream stream, String page, BooleanSupplier stopped) {
+        this.stream = stream;
+        this.stopped = stopped;
+        boolean atHome = PrivateAddress.isHome(page);
+        Fetch.Headers own = Fetch.with(stream);
+        headers = new Fetch.Headers() {
+            /** Asked for every address, also those it is redirected to. A page out there has no business with what is in this home. */
+            @Override
+            public Map<String, String> forUrl(String url) {
+                if (!atHome && PrivateAddress.isHome(url)) throw new IllegalArgumentException("an address at home");
+                return own.forUrl(url);
+            }
+
+            @Override
+            public void received(String url, Map<String, List<String>> headers) {
+                own.received(url, headers);
+            }
+        };
+    }
+
+    /** Takes some seconds, for a live stream as long as a piece of it lasts. Not in the main thread. */
+    public static boolean plays(Stream stream, String page, BooleanSupplier stopped) {
+        StreamProbe probe = new StreamProbe(stream, page, stopped);
+        try {
+            switch (stream.kind) {
+                case HLS:
+                    return probe.hls(stream.url);
+                case DASH:
+                    String manifest = probe.text(stream.url).text;
+                    return manifest.contains("MPD") && !manifest.contains("ContentProtection");
+                default:
+                    return probe.isPicture(stream.url);
+            }
+        } catch (IOException | RuntimeException e) {          // addresses in a playlist can be anything
+            return false;
+        }
+    }
+
+    private static final class Text {
+        String url;
+        String text;
+    }
+
+    private boolean hls(String url) throws IOException {
+        Text list = text(url);
+        if (!Playlist.isMaster(list.text)) return segments(list);
+        int tried = 0;
+        for (String quality : links(list)) {
+            if (tried++ == QUALITIES) break;
+            try {
+                if (segments(text(quality))) return true;
+            } catch (IOException e) {
+                // Perhaps another one.
+            }
+        }
+        return false;
+    }
+
+    private boolean segments(Text list) throws IOException {
+        if (!Playlist.isHls(list.text) || !hasKey(list)) return false;
+        List<String> pieces = links(list);
+        if (pieces.isEmpty()) return false;
+        boolean whole = list.text.contains("#EXT-X-ENDLIST");
+        // The first of a live stream may be gone the next moment.
+        if (!isPicture(pieces.get(whole ? 0 : pieces.size() - 1))) return false;
+        return whole || goesOn(list, pieces);
+    }
+
+    /** A channel that is over often leaves its last playlist behind. */
+    private boolean goesOn(Text list, List<String> pieces) throws IOException {
+        Matcher m = DURATION.matcher(list.text);
+        int seconds = m.find() ? Integer.parseInt(m.group(1)) : 6;
+        // A new piece is due after one duration; twice, as some come late.
+        for (int i = 0; i < 2; i++) {
+            pause(Math.min(LONGEST_WAIT_MS, Math.max(1, seconds) * 1_000 + 500));
+            Text now = text(list.url);
+            if (now.text.contains("#EXT-X-ENDLIST")) return true;          // just over, or a film after all
+            if (!sequence(now.text).equals(sequence(list.text)) || links(now).size() != pieces.size() || !name(links(now)).equals(name(pieces))) return true;
+        }
+        return false;
+    }
+
+    private static String sequence(String text) {
+        int at = text.indexOf("#EXT-X-MEDIA-SEQUENCE:");
+        return at < 0 ? "" : text.substring(at, text.indexOf('\n', at) < 0 ? text.length() : text.indexOf('\n', at)).trim();
+    }
+
+    /** Without what is behind the "?": some links get a new token every time. */
+    private static String name(List<String> pieces) {
+        return pieces.isEmpty() ? "" : Urls.path(pieces.get(pieces.size() - 1));
+    }
+
+    /** False when it is protected, or when its key is not to be had. */
+    private boolean hasKey(Text list) throws IOException {
+        Matcher m = KEY.matcher(list.text);
+        String last = null;
+        while (m.find()) last = m.group(1);
+        if (last == null || last.contains("METHOD=NONE")) return true;
+        if (!last.contains("METHOD=AES-128") || last.contains("KEYFORMAT=") && !last.contains("KEYFORMAT=\"identity\"")) return false;
+        Matcher uri = URI.matcher(last);
+        if (!uri.find()) return false;
+        String url = Urls.resolve(list.url, uri.group(1));
+        return !Urls.isWeb(url) || start(url).length == 16;          // a key in the playlist itself is there
+    }
+
+    private static List<String> links(Text list) {
+        List<String> links = new ArrayList<>();
+        for (String line : list.text.split("\r?\n")) {
+            String link = line.trim();
+            if (link.isEmpty() || link.startsWith("#")) continue;
+            String full = Urls.resolve(list.url, link);
+            if (Urls.isWeb(full)) links.add(full);
+        }
+        return links;
+    }
+
+    /** Something, and not a page that says it is gone. The content type is no help: many sites call their video a picture or a script. */
+    private boolean isPicture(String url) throws IOException {
+        byte[] start = start(url);
+        String text = new String(start, 0, Math.min(start.length, 200), java.nio.charset.StandardCharsets.ISO_8859_1).trim().toLowerCase(Locale.ROOT);
+        return start.length > 0 && !text.startsWith("<!doctype") && !text.startsWith("<html") && !text.startsWith("<?xml") && !text.startsWith("{\"");
+    }
+
+    private byte[] start(String url) throws IOException {
+        try (Fetch.Answer answer = get(url)) {
+            byte[] all = new byte[SOME_BYTES];
+            int n = 0;
+            for (int more; n < all.length && (more = answer.body.read(all, n, all.length - n)) >= 0; ) n += more;
+            return java.util.Arrays.copyOf(all, n);
+        }
+    }
+
+    private Text text(String url) throws IOException {
+        try (Fetch.Answer answer = get(url)) {
+            Text text = new Text();
+            text.url = answer.url;
+            text.text = TvLink.read(answer.body, LARGEST_PLAYLIST);
+            return text;
+        }
+    }
+
+    private Fetch.Answer get(String url) throws IOException {
+        if (stopped.getAsBoolean() || System.nanoTime() - since > GIVE_UP_MS * 1_000_000L) throw new IOException("stopped");
+        Fetch.Answer answer = Fetch.get(url, headers, null);
+        if (answer.status != 200 && answer.status != 206) {
+            answer.close();
+            throw new IOException("status " + answer.status);
+        }
+        return answer;
+    }
+
+    private void pause(int ms) throws IOException {
+        for (int left = ms; left > 0; left -= 250) {
+            if (stopped.getAsBoolean()) throw new IOException("stopped");
+            try {
+                Thread.sleep(Math.min(left, 250));
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+        }
+    }
+}

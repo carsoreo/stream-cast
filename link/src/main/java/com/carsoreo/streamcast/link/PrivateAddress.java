@@ -23,6 +23,15 @@ public final class PrivateAddress {
         return address.isSiteLocalAddress();
     }
 
+    /** Whether a web address leads to something at home, as far as one can tell without asking a name server. */
+    public static boolean isHome(String url) {
+        String host = Urls.host(url);
+        if (host.isEmpty()) return false;
+        InetAddress number = literal(host);
+        if (number != null) return number.isAnyLocalAddress() || ok(number);
+        return host.indexOf('.') < 0 || host.matches(".*\\.(local|lan|home|internal|localhost|home\\.arpa|fritz\\.box)\\.?");
+    }
+
     /** "192.168.1.50", with or without a port, http:// and a slash: made "192.168.1.50:47810". Null when it is not on a home network. */
     public static String clean(String typed, int usualPort) {
         if (typed == null) return null;

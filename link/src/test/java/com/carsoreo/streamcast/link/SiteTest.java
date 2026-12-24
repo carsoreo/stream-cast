@@ -25,6 +25,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -168,6 +169,24 @@ public class SiteTest {
             assertTrue(text(through.url, Fetch.with(through)).contains("<MPD"));
             assertTrue(bytes(Urls.resolve(through.url, "init-stream0.m4s"), Fetch.with(through), null).length > 100);
         }
+    }
+
+    @Test
+    public void onlyWhatPlaysCountsAsAStream() throws Exception {
+        start();
+        for (String mode : new String[]{"live", "aes", "vod", "dash", "file", "bound"}) assertTrue(mode, plays(mode));
+        for (String mode : new String[]{"gone", "frozen", "page", "drm"}) assertFalse(mode, plays(mode));
+        Found found = open("live");
+        Stream stream = found.stream(found.all().get(0), "1", "");
+        assertFalse("a page out there with an address at home", StreamProbe.plays(stream, "https://hub.example/", () -> false));
+        assertFalse("stopped", StreamProbe.plays(stream, pages, () -> true));
+        Stream bare = new Stream("1", stream.url, stream.kind, "", Map.of(), Map.of());
+        assertFalse("without the headers", StreamProbe.plays(bare, pages, () -> false));
+    }
+
+    private boolean plays(String mode) throws IOException {
+        Found found = open(mode);
+        return StreamProbe.plays(found.stream(found.all().get(0), "1", ""), pages, () -> false);
     }
 
     /** The whole way round: a link runs out, the TV says so, the phone opens the page again, the TV goes on. */

@@ -132,7 +132,7 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
         String url = open(mode);
         Found.Item item = found.request(url, sent(), CookieManager.getInstance().getCookie(url), 0);
         Context context = RuntimeEnvironment.getApplication();
-        session = new Session(context, link, found.stream(item, "1", "Title"), System.currentTimeMillis() - linkAge, pages + "/watch/" + mode, false, this);
+        session = new Session(context, link, found.stream(item, "1", "Title"), System.currentTimeMillis() - linkAge, pages + "/watch/" + mode, null, false, this);
         until(() -> onTv != null && session.state != null);
     }
 
@@ -269,7 +269,7 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
         org.json.JSONObject saved = new org.json.JSONObject(session.save().toString());
         session.end(false);
         assertEquals("1", state.after(0, 0).optString("id"));
-        session = new Session(RuntimeEnvironment.getApplication(), link, Stream.parse(saved.getJSONObject("stream")), saved.getLong("linkAt"), saved.getString("page"), true, this);
+        session = new Session(RuntimeEnvironment.getApplication(), link, Stream.parse(saved.getJSONObject("stream")), saved.getLong("linkAt"), saved.getString("page"), null, true, this);
         until(() -> onTv != relayed);
         assertEquals("1", onTv.id);
         assertEquals("by way of the new relay", 200, status(onTv));
@@ -280,7 +280,7 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
         server.close();
         Found found = new Found("app");
         Found.Item item = found.request("https://a.example/a.m3u8", sent(), null, 0);
-        session = new Session(RuntimeEnvironment.getApplication(), link, found.stream(item, "1", ""), 0, "https://a.example/", false, this);
+        session = new Session(RuntimeEnvironment.getApplication(), link, found.stream(item, "1", ""), 0, "https://a.example/", null, false, this);
         until(() -> ended);
         assertTrue(notSent);
     }

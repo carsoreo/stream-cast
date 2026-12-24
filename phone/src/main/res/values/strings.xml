@@ -41,4 +41,22 @@
     <string name="page_crashed">The page crashed twice</string>
     <string name="bad_certificate">The site\'s certificate is not valid</string>
     <string name="home">Home</string>
+    <string name="page_streams">Streams on this page</string>
+    <string name="saved">Saved</string>
+    <string name="save_page">Save this page</string>
+    <string name="nothing_saved">No saved pages</string>
+    <string name="no_links">No links on this page</string>
+    <string name="checking">Checking…</string>
+    <string name="checked">%d checked…</string>
+    <string name="ads_allowed">Ads allowed on this site</string>
+    <string name="ads_blocked">Ads blocked on this site</string>
+    <string name="no_stream">No stream found</string>
+    <string name="without">%d without a stream</string>
+    <string name="open_page_only">Open page</string>
+    <string name="rename">Rename</string>
+    <string name="remove">Remove</string>
+    <plurals name="streams">
+        <item quantity="one">%d stream</item>
+        <item quantity="other">%d streams</item>
+    </plurals>
 </resources>

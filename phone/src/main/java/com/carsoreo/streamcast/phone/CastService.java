@@ -30,6 +30,7 @@ public final class CastService extends Service implements Session.Listener {
         Stream stream;
         long linkAt;
         String page;
+        String from;
         boolean onTv;
     }
 
@@ -52,14 +53,17 @@ public final class CastService extends Service implements Session.Listener {
         watcher = changed;
     }
 
-    /** @param linkAt when the page asked for the link */
-    static void play(Context context, TvLink tv, Stream stream, long linkAt, String page) {
-        start(context, tv, stream, linkAt, page, false);
+    /**
+     * @param linkAt when the page asked for the link
+     * @param from   the page that led to that one, or null
+     */
+    static void play(Context context, TvLink tv, Stream stream, long linkAt, String page, String from) {
+        start(context, tv, stream, linkAt, page, from, false);
     }
 
     /** Goes on with what {@link Session#save} kept and the TV still plays. */
     static void resume(Context context, TvLink tv, JSONObject saved) throws JSONException {
-        start(context, tv, Stream.parse(saved.getJSONObject("stream")), saved.getLong("linkAt"), saved.optString("page", null), true);
+        start(context, tv, Stream.parse(saved.getJSONObject("stream")), saved.getLong("linkAt"), saved.optString("page", null), saved.optString("from", null), true);
     }
 
     /** Before the permission was given, Android dropped the notification. */
@@ -69,13 +73,14 @@ public final class CastService extends Service implements Session.Listener {
         running.changed();
     }
 
-    private static void start(Context context, TvLink tv, Stream stream, long linkAt, String page, boolean onTv) {
+    private static void start(Context context, TvLink tv, Stream stream, long linkAt, String page, String from, boolean onTv) {
         order = new Order();
         order.onTv = onTv;
         order.tv = tv;
         order.stream = stream;
         order.linkAt = linkAt;
         order.page = page;
+        order.from = from;
         try {
             context.startForegroundService(new Intent(context, CastService.class));
         } catch (IllegalStateException e) {
@@ -103,7 +108,7 @@ public final class CastService extends Service implements Session.Listener {
             Session before = session;
             session = null;
             if (before != null) before.end(true);
-            session = new Session(this, next.tv, next.stream, next.linkAt, next.page, next.onTv, this);
+            session = new Session(this, next.tv, next.stream, next.linkAt, next.page, next.from, next.onTv, this);
             changed();
         } else if (session == null) {
             stopSelf();

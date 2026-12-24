@@ -3,7 +3,11 @@ package com.carsoreo.streamcast.phone;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-/** The TVs this phone is paired with, and the last page. */
+import com.carsoreo.streamcast.link.Saved;
+
+import java.util.Set;
+
+/** The TVs this phone is paired with, the saved pages and the last one. */
 final class Store {
 
     private final SharedPreferences preferences;
@@ -40,6 +44,23 @@ final class Store {
 
     void cast(String cast) {
         preferences.edit().putString("cast", cast).apply();
+    }
+
+    Saved saved() {
+        return Saved.parse(preferences.getString("saved", null));
+    }
+
+    void saved(Saved saved) {
+        preferences.edit().putString("saved", saved.toJson()).apply();
+    }
+
+    /** Hosts of pages that may show advertising. */
+    Set<String> adsAllowed() {
+        return preferences.getStringSet("ads allowed", Set.of());
+    }
+
+    void adsAllowed(Set<String> hosts) {
+        preferences.edit().putStringSet("ads allowed", hosts).apply();
     }
 
     String page() {
