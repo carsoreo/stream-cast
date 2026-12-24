@@ -88,10 +88,17 @@
   }, true);
   document.addEventListener('encrypted', function () { window.streamcast.postMessage('{"trouble":"protected"}'); }, true);
 
+  // What the page says about the source that the browser has chosen.
+  function said(v, src) {
+    var type = '';
+    v.querySelectorAll('source[src]').forEach(function (s) { if (s.src === src) type = s.type; });
+    return type;
+  }
+
   // A video tag with a plain link.
   document.addEventListener('loadedmetadata', function (e) {
     var src = e.target && e.target.currentSrc;
-    if (src && /^https?:/i.test(src)) tell(src, 'video/unknown');
+    if (src && /^https?:/i.test(src)) tell(src, said(e.target, src) || 'video/unknown');
   }, true);
 
   // A video tag names its stream before it asks for it, often only when somebody presses play.
@@ -105,7 +112,7 @@
   }
   setInterval(function () {
     document.querySelectorAll('video').forEach(function (v) {
-      if (v.currentSrc || v.src) name(v.currentSrc || v.src, '', v);
+      if (v.currentSrc || v.src) name(v.currentSrc || v.src, said(v, v.currentSrc || v.src), v);
       else v.querySelectorAll('source[src]').forEach(function (s) { name(s.src, s.type, v); });
     });
   }, 1200);

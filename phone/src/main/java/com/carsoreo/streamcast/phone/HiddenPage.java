@@ -65,9 +65,13 @@ final class HiddenPage {
         return web;
     }
 
-    /** After the {@link PageWatch}, whose script has to be the first. */
-    static void startVideos(WebView web) {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(web, PageWatch.asset(web.getContext(), "press.js"), Set.of("*"));
+    /**
+     * After the {@link PageWatch}, whose script has to be the first.
+     *
+     * @param careful of several players on a page none is started: it may be another channel
+     */
+    static void startVideos(WebView web, boolean careful) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(web, (careful ? "window.streamcastCareful=true;" : "") + PageWatch.asset(web.getContext(), "press.js"), Set.of("*"));
     }
 
     /** Picture and sound themselves. */

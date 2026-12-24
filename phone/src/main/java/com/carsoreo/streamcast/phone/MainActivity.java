@@ -28,6 +28,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
@@ -66,7 +67,7 @@ public final class MainActivity extends Activity {
     private EditText address;
     private ProgressBar progress;
     private View popup, foundPanel, remote;
-    private TextView foundName, foundCount, remoteTitle, remoteStatus, remotePause, remoteLive;
+    private TextView foundName, foundCount, remoteTitle, remoteStatus, remotePause, remoteLive, remoteStop;
     private SeekBar remoteSeek;
     private String popupUrl;
     /** What the bar stands for; it shows a shorter one until somebody types. */
@@ -84,6 +85,7 @@ public final class MainActivity extends Activity {
     private String later;
     private View notice, noticeReload;
     private TextView noticeText, noticeWhy;
+    private final Runnable castChanged = this::showRemote;
     private final Runnable hidePopup = () -> popup.setVisibility(View.GONE);
 
     @Override
@@ -147,7 +149,8 @@ public final class MainActivity extends Activity {
         remoteLive.setOnClickListener(v -> {
             if (CastService.session() != null) CastService.session().command("live", 0);
         });
-        findViewById(R.id.remote_stop).setOnClickListener(v -> {
+        remoteStop = findViewById(R.id.remote_stop);
+        remoteStop.setOnClickListener(v -> {
             if (CastService.session() != null) CastService.session().stop();
         });
         remoteSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -195,6 +198,7 @@ public final class MainActivity extends Activity {
             public void panelChanged() {
                 page.setImportantForAccessibility(panel.visible() ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
                 showFound();
+                showMarks();
             }
         });
         // Opened again from the list of recent apps, the page shared back then is no longer the one to show.
@@ -224,7 +228,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        CastService.watch(this::showRemote);
+        CastService.watch(castChanged);
         away = false;
         showRemote();
         web.onResume();
@@ -242,8 +246,7 @@ public final class MainActivity extends Activity {
         leaveWhole();
         Report.keep();
         panel.away(true);
-        CastService.watch(null);
-        if (CastService.session() != null) CastService.session().watched = false;
+        CastService.unwatch(castChanged);
     }
 
     @Override
@@ -312,7 +315,7 @@ public final class MainActivity extends Activity {
 
             @Override
             void trouble(String what) {
-                Report.say(what);
+                if (notLoaded.add(what)) Report.say(what);
             }
 
             @Override
@@ -357,6 +360,7 @@ public final class MainActivity extends Activity {
             public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
                 wanted(url);
                 store.page(url);
+                showMarks();
                 panel.pageStarted(url);          // also when only the part after the # is another one
             }
 
@@ -458,10 +462,11 @@ public final class MainActivity extends Activity {
     }
 
     private void open(String url, String from) {
+        if (url != null) wanted = url;
         address.clearFocus();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(address.getWindowToken(), 0);
         if (url == null) return;
-        wanted(url);
+        address.setText(address.hasFocus() ? url : shortened(url));          // before Android 9 it keeps the focus
         if (from == null) web.loadUrl(url);
         else web.loadUrl(url, Map.of("Referer", from));
     }
@@ -473,6 +478,14 @@ public final class MainActivity extends Activity {
     }
 
     /** Some pages do not work without their advertising. */
+    /** Which panel is open, and whether this page is saved. */
+    private void showMarks() {
+        ImageButton list = findViewById(R.id.list), saved = findViewById(R.id.saved);
+        list.setColorFilter(getColor(panel.showsStreams() ? R.color.accent_text : R.color.text));
+        saved.setColorFilter(getColor(panel.showsSaved() ? R.color.accent_text : R.color.text));
+        saved.setImageResource(store.saved().has(String.valueOf(web.getUrl())) ? R.drawable.ic_star_full : R.drawable.ic_star);
+    }
+
     private void showMenu(View at) {
         String url = web.getUrl();
         PopupMenu menu = new PopupMenu(this, at, Gravity.END);
@@ -495,8 +508,13 @@ public final class MainActivity extends Activity {
         text.setText(Report.text());
         ScrollView all = new ScrollView(this);
         all.addView(text);
+        all.setVerticalFadingEdgeEnabled(true);
+        all.setFadingEdgeLength(gap);
         all.post(() -> all.fullScroll(View.FOCUS_DOWN));
-        new AlertDialog.Builder(this).setTitle(R.string.report).setView(all).setNeutralButton(R.string.clear, (d, i) -> Report.clear()).setNegativeButton(R.string.close, null)
+        FrameLayout around = new FrameLayout(this);
+        around.setPadding(0, gap / 2, 0, 0);
+        around.addView(all);
+        new AlertDialog.Builder(this).setTitle(R.string.report).setView(around).setNeutralButton(R.string.clear, (d, i) -> Report.clear()).setNegativeButton(R.string.close, null)
                 .setPositiveButton(R.string.share, (d, i) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Report.text()), null))).show();
     }
 
@@ -534,7 +552,7 @@ public final class MainActivity extends Activity {
     }
 
     private void said(Found.Item item) {
-        String what = "found " + item.kind + " " + Report.place(item.url);
+        String what = "found " + item.kind + " " + Report.stream(item.url);
         runOnUiThread(() -> {
             if (notLoaded.add(what) && notLoaded.size() < 60) Report.say(what);
         });
@@ -619,7 +637,7 @@ public final class MainActivity extends Activity {
             }
             Stream stream = among.stream(item, UUID.randomUUID().toString(), title);
             watch.pauseMedia();
-            Report.say("play " + stream.kind + " " + Report.place(stream.url) + " from " + Report.place(page));
+            Report.say("play " + stream.kind + " " + Report.stream(stream.url) + " from " + Report.place(page));
             CastService.play(this, tv, stream, item.at, page, from, among == watch.found ? watch.places : List.of());
         });
     }
@@ -642,8 +660,11 @@ public final class MainActivity extends Activity {
         remotePause.setText(session.field("state").equals("paused") ? R.string.resume : R.string.pause);
         boolean live = session.state != null && session.state.optBoolean("live");
         long duration = session.state == null ? -1 : session.state.optLong("durationMs", -1);
-        remoteLive.setVisibility(live ? View.VISIBLE : View.GONE);
-        remoteSeek.setVisibility(!live && duration > 0 ? View.VISIBLE : View.GONE);
+        // Of a stream that has failed there is nothing to do but to put it away.
+        remotePause.setVisibility(busy ? View.VISIBLE : View.GONE);
+        remoteStop.setText(busy ? R.string.stop : R.string.close);
+        remoteLive.setVisibility(live && busy ? View.VISIBLE : View.GONE);
+        remoteSeek.setVisibility(!live && duration > 0 && busy ? View.VISIBLE : View.GONE);
         if (seeking) return;
         String words = CastService.words(this, session);
         boolean bad = session.lost || session.field("state").equals("error");

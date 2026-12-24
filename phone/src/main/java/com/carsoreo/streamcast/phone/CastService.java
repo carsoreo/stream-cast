@@ -56,6 +56,13 @@ public final class CastService extends Service implements Session.Listener {
         watcher = changed;
     }
 
+    /** A screen that is closed says so late, when the next one may already be watching. */
+    static void unwatch(Runnable changed) {
+        if (watcher != changed) return;
+        watcher = null;
+        if (session != null) session.watched = false;
+    }
+
     /**
      * @param linkAt when the page asked for the link
      * @param from   the page that led to that one, or null
@@ -156,6 +163,8 @@ public final class CastService extends Service implements Session.Listener {
 
     @Override
     public void ended(boolean over) {
+        Report.say(over ? "over" : "TV lost");
+        Report.keep();
         if (session != null) {
             if (over) store.cast(null);
             session = null;

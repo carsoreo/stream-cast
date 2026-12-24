@@ -87,15 +87,30 @@ final class Report {
         }
     }
 
-    /** An address without what may be somebody's key to it. */
+    /** Of a stream only where it is and what it is called: some have a name and a password on the way. */
+    static String stream(String url) {
+        if (!Urls.isWeb(url)) return "?";
+        String name = Urls.path(url).substring(Urls.path(url).lastIndexOf('/') + 1);
+        return Urls.host(url) + "/…/" + (isKey(name) ? hidden(name) : name);
+    }
+
+    private static boolean isKey(String part) {
+        return part.length() > 60 || part.matches(".*[A-Za-z0-9_=~%]{20,}.*")
+                || part.matches(".*[A-Za-z0-9_=~%-]{16,}.*") && part.matches(".*\\d.*") && !part.matches("[a-z]+(-[a-z0-9]{1,12})+(\\.[a-z0-9]+)?");
+    }
+
+    private static String hidden(String part) {
+        int dot = part.lastIndexOf('.');
+        return "…" + (dot > 0 && part.length() - dot < 6 ? part.substring(dot) : "");
+    }
+
+    /** The address of a page without what may be somebody's key to it. */
     static String place(String url) {
         if (!Urls.isWeb(url)) return "?";
         StringBuilder said = new StringBuilder(Urls.host(url));
         for (String part : Urls.path(url).split("/")) {
             if (part.isEmpty()) continue;
-            int dot = part.lastIndexOf('.');
-            boolean key = part.length() > 60 || part.matches(".*[A-Za-z0-9_=~%-]{16,}.*") && part.matches(".*\\d.*") && !part.matches("[a-z]+(-[a-z0-9]{1,12})+(\\.[a-z0-9]+)?");
-            said.append('/').append(!key ? part : "…" + (dot > 0 && part.length() - dot < 6 ? part.substring(dot) : ""));
+            said.append('/').append(isKey(part) ? hidden(part) : part);
         }
         return said.toString();
     }

@@ -305,6 +305,7 @@ final class Session {
         if (need != null && need.optInt("number") != answeredNeed) {
             answeredNeed = need.optInt("number");
             Report.say("TV was refused: " + need.optInt("status") + " after " + need.optLong("playedMs") / 1_000 + " s");
+            Report.keep();
             help(need.optLong("playedMs"));
         }
         listener.changed();
@@ -378,7 +379,7 @@ final class Session {
                 refresher = new Refresher(context, page, from, stream, fresh -> {
                     refresher = null;
                     if (ended) return;
-                    Report.say(fresh == null ? "no new link" : "new link " + Report.place(fresh.url));
+                    Report.say(fresh == null ? "no new link" : "new link " + Report.stream(fresh.url));
                     if (fresh == null) {
                         noLink = true;
                         command("nolink", 0);

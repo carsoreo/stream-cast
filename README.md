@@ -13,6 +13,12 @@ Other casting apps give the TV the link and nothing else. Many streams then fail
 
 It is a general tool. It does not touch DRM, logins, captchas or bot checks, and it knows no sites.
 
+| Plays | Does not |
+|---|---|
+| HLS (`.m3u8`, also under another name), live or not, with AES-128 | Protected streams (DRM): most paid services |
+| DASH (`.mpd`) | YouTube and others whose player puts the picture together from pieces of its own. Use their own cast button |
+| MP4, WebM and other single files | Players that ask for a playlist without a telling name from inside a worker |
+
 ## Use
 
 1. Open **Stream Cast** on the TV. It shows its address and waits.
@@ -22,7 +28,12 @@ It is a general tool. It does not touch DRM, logins, captchas or bot checks, and
 A tap on the title lists all streams that were found. A long press on **Play on TV** chooses another TV. The phone finds the TV by
 itself (mDNS); if not, type the address that the TV shows.
 
-New windows and tabs that a page opens are blocked; **Open** shows the last one after all.
+A film goes on where it was on the phone. The page's button for the whole screen works too; **Back** leaves it.
+
+There are no tabs. A link that opens a new one opens in place of the page when you tap it. Windows that a page opens by itself are
+blocked; **Open** shows the last one after all.
+
+When a page asks you to prove that you are human, do so in the page. Where nothing is found, press play in the page first.
 
 ### Pages with many streams
 
@@ -32,6 +43,9 @@ tap on a link that was not checked yet checks it next. A long press opens the pa
 
 "Plays" means that the playlist, its key and a piece of the picture came with the headers the TV sends, and that a live playlist moves on.
 Left out are playlists without a picture behind them, those that stand still, and protected streams.
+
+Pages whose player waits for a tap are tapped: the check presses their play button, never a link or a form. The stream that is on now is
+marked **On the TV**. Of a saved page, the links that worked the last time are checked first.
 
 It goes up to three pages down. That does not become thousands of pages, because only links count that the page before did not have: menus
 and lists are the same on every page of a site. It also stops at the first stream that plays, takes 12 links behind each link at most, and
@@ -43,12 +57,17 @@ The **star** has the saved pages. A tap on one opens its list right away; a long
 ### Advertising
 
 Known advertising networks are not loaded, cannot take the browser elsewhere, and their windows are
-not even offered. A long press on **Reload** allows them on a site that does not work without, and blocks them again.
+not even offered. **⋮ > Allow ads on this site** is for one that does not work without; the same place blocks them again.
 
 The names are in `phone/src/main/assets`: `ads.txt`, a short list of our own, and `popupads.txt`, the
 [Pop-Up Ads list by HaGeZi](https://github.com/hagezi/dns-blocklists) (72,628 names, version 2026.1223.2245.07), which is under the
 [GPL 3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE): whoever passes the app on has to keep to that. For a newer one,
 replace the file with `wildcard/popupads-onlydomains.txt` from there and build again.
+
+### Report
+
+**⋮ > Report** says what the app did last: pages, streams found and why the TV refused them, blocked windows, crashes. It stays on the
+phone until you share it, and holds no cookies, nothing behind a "?" and no part of an address that looks like a key. **Clear** empties it.
 
 | TV remote | |
 |---|---|
@@ -102,6 +121,8 @@ cookie. Open `http://<computer>:8080` in the phone app.
 | Live, only for the device that opened the page | The TV is refused: has to go through the phone |
 | Video, HLS / DASH / MP4 | One minute |
 | Pop-ups | A link to a new tab, one to advertising, a window by a tap, one by itself |
+| Video tag without `.m3u8`, one quality missing, playlist that calls itself a style sheet | What other finders miss |
+| Ways to a player | Players that wait for a tap or two, sit in frames, or hide their playlist |
 | Hub | Links to all of these, some dead or protected ones, and one that leads past advertising to a stream three pages down |
 
 `--expires 60` lets links run out after a minute, `--refuse-with 410` changes what they answer then, `--window 3` makes the live
@@ -160,7 +181,7 @@ with this `id` is no longer on), 429 `wait`.
 - Five wrong codes lock pairing for a minute, then two, up to an hour. **Back** on the TV sends a code away, and no new one comes for a minute
 - Requests from pages in a browser are refused
 - What is on the TV is kept on the phone with its cookies, for twelve hours at most, until it is stopped
-- Cookies only go to the host they are for, also after a redirect. Neither app writes a log
+- Cookies only go to the host they are for, also after a redirect. Neither app writes to the system log; the phone's own report holds no cookies or keys
 - The relay on the phone has a secret address, runs only while it is needed, and passes on only the hosts that the stream names. Only the
   sites of the stream and its page get the browser's cookies
 - One device can hold 12 connections, and a request has 10 seconds
@@ -171,12 +192,11 @@ stream and the token.
 ## Not there yet
 
 - The TV can only be reached while its app is open
-- The list misses streams that only start after a tap on the page, links that are not links but scripts, and lists in a frame of another site
+- The list misses links that are not links but scripts, and lists in a frame of another site
 - No subtitles to choose, and no choice of quality or sound track
-- Pages that need a tap before they ask for their stream cannot be reloaded in the background when that tap does more than start a
-  video
+- When a link runs out on a page with several players that wait for a tap, there is no new one: pressing the wrong one would switch the
+  channel
 - On Android 14 and newer, the stream may stutter on its way through the phone while the phone's screen is off: Android no longer keeps
   the Wi-Fi at full speed then
 - HLS playlists with variables (`EXT-X-DEFINE`) do not go through the relay
-- A film starts at the beginning on the TV, not where the phone was
 - DRM: *Protected stream*

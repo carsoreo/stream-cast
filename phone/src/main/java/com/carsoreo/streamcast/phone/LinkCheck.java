@@ -75,6 +75,8 @@ final class LinkCheck {
     private final String url;
     private final String script;
     private boolean settling;
+    /** The page has loaded. */
+    private boolean there;
     /** The page has nothing more to say. */
     private boolean closed;
     private volatile boolean finished;
@@ -114,6 +116,7 @@ final class LinkCheck {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
                 super.onPageStarted(view, url, icon);
+                there = false;
                 if (closed) return;
                 handler.removeCallbacks(end);
                 handler.removeCallbacks(noPlayer);
@@ -122,6 +125,7 @@ final class LinkCheck {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (closed) return;
+                there = true;
                 handler.removeCallbacks(end);
                 handler.postDelayed(end, QUIET_MS);
                 handler.removeCallbacks(noPlayer);
@@ -133,6 +137,7 @@ final class LinkCheck {
             void pressed() {
                 if (closed) return;
                 handler.removeCallbacks(noPlayer);
+                if (!there) return;
                 handler.removeCallbacks(end);
                 handler.postDelayed(end, QUIET_MS);
             }
@@ -144,7 +149,7 @@ final class LinkCheck {
                 finish(null, null, true, null);
             }
         };
-        HiddenPage.startVideos(web);
+        HiddenPage.startVideos(web, false);
         PageWatch.checks++;
         handler.postDelayed(this::end, GIVE_UP_MS);
         web.loadUrl(url, Map.of("Referer", from));
@@ -219,7 +224,7 @@ final class LinkCheck {
             for (int i = 0; i < ready.size() && plays < 0 && !finished; i++) {
                 String problem = StreamProbe.problem(ready.get(i), page, () -> finished);
                 if (problem == null) plays = i;
-                if (!finished) Report.say("list: " + Report.place(page) + " " + ready.get(i).kind + " " + Report.place(ready.get(i).url) + ": " + (problem == null ? "plays" : problem));
+                if (!finished) Report.say("list: " + Report.place(page) + " " + ready.get(i).kind + " " + Report.stream(ready.get(i).url) + ": " + (problem == null ? "plays" : problem));
             }
             Found.Item item = plays < 0 ? null : streams.get(plays);
             handler.post(() -> finish(among, item, false, further));

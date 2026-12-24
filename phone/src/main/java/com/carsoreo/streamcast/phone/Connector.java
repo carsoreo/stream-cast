@@ -46,6 +46,8 @@ final class Connector {
     /** What is kept holds the cookies of the stream. */
     private static final long KEEP_MS = 12 * 3_600_000L;
 
+    private static final int NOT_FOUND_MS = 6_000;
+
     private final Activity activity;
     private final Store store;
     private final ExecutorService calls = Executors.newCachedThreadPool();
@@ -173,6 +175,7 @@ final class Connector {
             list.addView(tv, list.getChildCount() - 1, wide);
             searching.setVisibility(android.view.View.GONE);
         });
+        searching.postDelayed(() -> searching.setText(R.string.tv_closed), NOT_FOUND_MS);
         dialog.setOnDismissListener(d -> {
             mine.stop();
             if (finder == mine) finder = null;

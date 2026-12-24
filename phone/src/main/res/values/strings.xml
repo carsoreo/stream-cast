@@ -13,6 +13,7 @@
     <string name="ok">OK</string>
     <string name="choose_tv">TV</string>
     <string name="searching">Searching…</string>
+    <string name="tv_closed">Open Stream Cast on the TV</string>
     <string name="by_address">IP address</string>
     <string name="code">Code on the TV</string>
     <string name="wrong_code">Wrong code</string>

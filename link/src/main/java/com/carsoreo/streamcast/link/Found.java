@@ -91,6 +91,9 @@ public final class Found {
         if (kind == Media.Kind.NONE) return null;
         keepForHost(request);
         if (!kind.plays()) return null;
+        Item known = items.get(key(request.url));
+        // A video tag only says that there is a video. That it is a list is known better already.
+        if (head.isEmpty() && kind == Media.Kind.FILE && known != null && known.kind != Media.Kind.FILE) return null;
         if (head.isEmpty()) return add(request, kind, true);
         // Now it is known what this address is, so it no longer needs an entry of its own.
         if (!request.url.equals(key(request.url))) items.remove(request.url);

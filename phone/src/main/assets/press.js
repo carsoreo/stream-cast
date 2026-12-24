@@ -15,7 +15,7 @@
   }
 
   function button() {
-    var best = null, most = 0;
+    var best = null, most = 0, all = [];
     document.querySelectorAll('button,a,div,span,img,svg,i,[role=button]').forEach(function (e) {
       var said = words(e), play = /(^| )play( |$)/i.test(said), player = /(^| )(player|video|poster)( |$)/i.test(said);
       if (!play && !player || pressed.indexOf(e) >= 0) return;
@@ -24,9 +24,13 @@
       if (!play && (r.width < 200 || r.height < 100 || r.height > innerHeight)) return;
       // The button itself before the box around it; of several, the largest.
       var score = (play ? 1e9 : 0) + size;
-      if (score > most && harmless(e)) { most = score; best = e; }
+      if (!harmless(e)) return;
+      all.push(e);
+      if (score > most) { most = score; best = e; }
     });
-    return best;
+    // Several of a kind are several channels.
+    var twins = best ? all.filter(function (e) { return e.tagName === best.tagName && e.getAttribute('class') === best.getAttribute('class'); }).length : 0;
+    return window.streamcastCareful && twins > 1 ? null : best;
   }
 
   window.streamcastButton = button;

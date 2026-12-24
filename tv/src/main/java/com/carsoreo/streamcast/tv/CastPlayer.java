@@ -52,6 +52,7 @@ final class CastPlayer {
     private final Screen screen;
     private final Timeline.Window window = new Timeline.Window();
 
+    private Stream stream;
     private Recovery recovery = new Recovery();
     /** Counts the links, so that a late answer to an old one is not taken for one to the new. */
     private int generation;
@@ -127,6 +128,7 @@ final class CastPlayer {
             recovery = new Recovery();
             player.setPlayWhenReady(!paused);
         }
+        this.stream = stream;
         playedMs = steadyMs = 0;
         retrying = false;
         noSound = false;
@@ -259,6 +261,11 @@ final class CastPlayer {
         }
         if (status != 0) lastStatus = status;
         Problem problem = Problems.of(error.errorCode, status);
+        if (stream.kind == Media.Kind.FILE && playedMs == 0 && (problem == Problem.NOT_VIDEO || problem == Problem.FORMAT)) {
+            // The phone could not tell: its address looked like that of a file.
+            play(new Stream(stream.id, stream.url, Media.Kind.HLS, stream.title, stream.headers, stream.hosts), false, C.TIME_UNSET, !player.getPlayWhenReady());
+            return;
+        }
         switch (next(problem)) {
             case TO_LIVE:
                 behindOnPurpose = false;

@@ -307,11 +307,22 @@ public class PlayerTest implements CastPlayer.Screen {
     }
 
     @Test
+    public void aListThatLooksLikeAFile() throws Exception {
+        site();
+        withoutSound();
+        Stream stream = open("vod");
+        state.opened(stream, false);
+        cast.play(new Stream("1", stream.url, com.carsoreo.streamcast.link.Media.Kind.FILE, "", stream.headers, stream.hosts), false);
+        playsFor(1_500);
+        assertEquals(null, error);
+    }
+
+    @Test
     public void aProtectedStreamSaysSo() throws Exception {
         site();
         play(open("drm"), false);
         until("says so", 15, () -> error != null);
-        assertEquals("Protected stream", error);
+        assertEquals("Protected stream (DRM)", error);
     }
 
     @Test

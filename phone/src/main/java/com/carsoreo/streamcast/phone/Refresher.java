@@ -58,7 +58,7 @@ final class Refresher {
                 finish(null);
             }
         };
-        HiddenPage.startVideos(web);
+        HiddenPage.startVideos(web, true);
         PageWatch.hidden = watch;
         handler.postDelayed(this::lastChance, GIVE_UP_MS);
         web.loadUrl(page, from == null ? Map.of() : Map.of("Referer", from));

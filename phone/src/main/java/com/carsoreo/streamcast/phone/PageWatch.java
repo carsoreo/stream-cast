@@ -181,7 +181,7 @@ class PageWatch extends WebViewClient {
             JSONObject said = new JSONObject(String.valueOf(message.getData()));
             if (said.optBoolean("touched")) tellFrames("free");
             if (said.optBoolean("pressed")) pressed();
-            if (said.has("trouble")) trouble(said.getString("trouble"));
+            if (said.optString("trouble").matches("protected|video error \\d")) trouble(said.getString("trouble"));
             if (said.has("link")) {
                 tapped = said.getString("link");
                 tappedAt = SystemClock.elapsedRealtime();

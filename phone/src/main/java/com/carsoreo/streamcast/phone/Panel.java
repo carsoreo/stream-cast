@@ -96,6 +96,7 @@ final class Panel implements LinkScan.Listener {
         save.setOnClickListener(v -> {
             store.saved(store.saved().with(browser.web().getUrl(), browser.title()));
             show();
+            browser.panelChanged();
         });
     }
 
@@ -103,6 +104,14 @@ final class Panel implements LinkScan.Listener {
         if (Objects.equals(page, onTv)) return;
         onTv = page;
         if (shows == Shows.STREAMS) show();
+    }
+
+    boolean showsSaved() {
+        return shows == Shows.SAVED;
+    }
+
+    boolean showsStreams() {
+        return shows == Shows.STREAMS;
     }
 
     boolean visible() {
@@ -278,6 +287,7 @@ final class Panel implements LinkScan.Listener {
             } else {
                 store.saved(store.saved().without(page.url));
                 show();
+                browser.panelChanged();
             }
         }).show();
         return true;

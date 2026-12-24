@@ -67,6 +67,8 @@ public final class StreamProbe {
                     String manifest = probe.text(stream.url).text;
                     return !manifest.contains("MPD") ? "no manifest" : manifest.contains("ContentProtection") ? "protected" : null;
                 default:
+                    // Its address did not show that it is a list. The TV finds out in the same way.
+                    if (new String(probe.start(stream.url), java.nio.charset.StandardCharsets.ISO_8859_1).startsWith("#EXTM3U")) return probe.hls(stream.url) ? null : probe.why;
                     return probe.isPicture(stream.url) ? null : "a page, no picture";
             }
         } catch (IOException | RuntimeException e) {          // addresses in a playlist can be anything

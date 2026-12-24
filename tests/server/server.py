@@ -31,6 +31,7 @@ MODES = {
     "drm": "Live, protected",
     "hole": "Live, one quality is missing",
     "tag": "Video, HLS in a plain video tag",
+    "bare": "Video, HLS in a video tag, address without .m3u8",
     "disguised": "Live, playlist that calls itself a style sheet",
 }
 # Pages that do not ask for their stream by themselves, or not in the usual way: name -> (title, mode of the stream)
@@ -98,7 +99,7 @@ class Site:
 
     def link(self, cookie, mode):
         until = int((self.clock() + self.expires) * 1000)
-        name = {"file": "clip.mp4", "dash": "dash/list.mpd", "hidden": "watch", "disguised": "style.css"}.get(mode, "master.m3u8")
+        name = {"file": "clip.mp4", "dash": "dash/list.mpd", "hidden": "watch", "bare": "watch", "disguised": "style.css"}.get(mode, "master.m3u8")
         return f"/s/{until}-{self.sign(cookie, mode, until)}/{mode}/{name}"
 
     def refusal(self, token, mode, headers, address):
@@ -112,7 +113,7 @@ class Site:
             return 403, "user-agent"
         if not headers.get("Referer", "").startswith(page + "/"):
             return 403, "referer"
-        if mode not in ("file", "tag") and headers.get("Origin") != page:          # a video tag sends none for a plain file
+        if mode not in ("file", "tag", "bare") and headers.get("Origin") != page:          # a video tag sends none for a plain file
             return 403, "origin"
         if mode == "bound" and address != self.visitors[cookie][1]:
             return 403, "address"
@@ -151,7 +152,7 @@ class Site:
         kind = TYPES.get(path.rsplit(".", 1)[-1], "application/octet-stream")
         if mode == "file":
             return ("video/mp4", "clip.mp4") if path == "clip.mp4" else None
-        if path == "watch" and mode == "hidden" or path == "style.css" and mode == "disguised" or path == "master.m3u8":
+        if path == "watch" and mode in ("hidden", "bare") or path == "style.css" and mode == "disguised" or path == "master.m3u8":
             if mode == "aes":
                 lines = ["#EXTM3U", '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', "aes/list.m3u8"]
             else:
@@ -164,7 +165,7 @@ class Site:
             return None
         if name == "enc.key":
             return kind, KEY
-        if folder in ("aes", "dash") or mode in ("vod", "tag"):
+        if folder in ("aes", "dash") or mode in ("vod", "tag", "bare"):
             stored = f"{folder}/{name}"
             if folder != "aes":
                 return kind, stored

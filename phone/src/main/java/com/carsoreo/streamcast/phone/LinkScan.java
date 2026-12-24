@@ -279,7 +279,11 @@ final class LinkScan {
     /** What to look at first the next time. */
     Set<String> ways() {
         Set<String> ways = new LinkedHashSet<>();
-        for (Row row : found) for (Row on = row; on != null; on = on.above) ways.add(on.url);
+        for (Row row : found) {
+            // The site's own channel, linked from everywhere, is not worth it; that only shows after some pages.
+            if (row.above != null && (read[1] < ENOUGH_PAGES || everywhere(row))) continue;
+            for (Row on = row; on != null; on = on.above) ways.add(on.url);
+        }
         return ways;
     }
 

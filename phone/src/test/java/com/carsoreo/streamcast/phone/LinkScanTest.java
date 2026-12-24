@@ -249,6 +249,8 @@ public class LinkScanTest implements LinkScan.Listener {
         going.get("80").done(null, null, false, links("80b", "80a"));
         assertEquals("and straight on behind it", "80a", order.get(4));
         going.get("80a").done(new Found("app"), new Found.Item(), false, null);
-        assertEquals("[" + SITE + "80a, " + SITE + "80]", again.ways().toString());
+        assertTrue("it may be the site's own", again.ways().isEmpty());
+        for (String name : new String[]{"6", "1", "2"}) going.get(name).done(null, null, false, links("80a"));
+        assertTrue("it is", again.ways().isEmpty());
     }
 }

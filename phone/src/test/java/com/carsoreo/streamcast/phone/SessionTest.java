@@ -336,9 +336,10 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
 
     @Test
     public void theReportHoldsNoKeys() {
-        assertEquals("cdn.example/live/master.m3u8", Report.place("https://cdn.example/live/master.m3u8?token=secret"));
-        assertEquals("cdn.example/s/…/master.m3u8", Report.place("https://cdn.example/s/1766500000000-abcdef0123456789abcdef01/master.m3u8"));
-        assertEquals("cdn.example/….m3u8", Report.place("https://cdn.example/eyJhbGciOiJIUzI1NiJ9abc123.m3u8"));
+        assertEquals("cdn.example/…/12345.m3u8", Report.stream("https://cdn.example/live/john/s3cretPw9/12345.m3u8?token=secret"));
+        assertEquals("cdn.example/…/….m3u8", Report.stream("https://cdn.example/eyJhbGciOiJIUzI1NiJ9abc123.m3u8"));
+        assertEquals("page.example/s/…/live", Report.place("https://page.example/s/1766500000000-abcdef0123456789abcdef01/live"));
+        assertEquals("page.example/…", Report.place("https://page.example/abcdefghijklmnopqrstuvwxyz"));
         assertEquals("page.example/watch/north-vs-south-2026", Report.place("https://page.example/watch/north-vs-south-2026#x"));
         assertEquals("?", Report.place("blob:https://a.example/1"));
     }

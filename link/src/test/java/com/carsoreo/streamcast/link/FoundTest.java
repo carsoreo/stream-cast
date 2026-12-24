@@ -172,6 +172,8 @@ public class FoundTest {
         assertEquals("https://page.example/watch", found.stream(own, "2", "").headersFor(own.url).get("Referer"));
         assertNull(found.named("blob:https://page.example/1", "", "https://page.example/", "Phone", null, 8));
         assertNull(found.named("https://cdn.example/1.ts", "", "https://page.example/", "Phone", null, 9));
+        found.request("https://cdn.example/live?id=1", SENT, null, 9);
+        assertNull("the tag only knows that it is a video", found.answer("https://cdn.example/live?id=1", "video/unknown", ""));
         assertEquals("the list before the file", "https://cdn.example/live?id=1", found.all().get(0).url);
     }
 
