@@ -286,10 +286,10 @@ public final class Title {
         return !topicKey(text).isEmpty() && !telling(text).isEmpty();
     }
 
-    /** Those of a round, a court, and the letters of a group. */
+    /** Those of a round, a court, and the letters of a group. "2nd" is "2". */
     static Set<String> numbers(String text) {
-        Set<String> some = new TreeSet<>(words(text));
-        some.removeIf(word -> !word.matches("\\d+"));
+        Set<String> some = new TreeSet<>();
+        for (String word : words(text)) if (word.matches("\\d+(st|nd|rd|th)?")) some.add(word.replaceAll("\\D", ""));
         for (Matcher m = LETTER.matcher(text); m.find(); ) some.add(m.group(1).toLowerCase(Locale.ROOT));
         return some;
     }

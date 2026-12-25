@@ -244,6 +244,14 @@ public class OnNowTest {
     }
 
     @Test
+    public void ordinalsAreNumbersToo() {
+        now.plays(way(A, "North vs South", "1st XI", 0));
+        now.plays(way(B, "North vs South", "2nd XI", 0));
+        now.plays(way(C, "South vs North", "XI 2", 0));
+        assertEquals(2, now.entries(NOW).size());
+    }
+
+    @Test
     public void otherTimes() {
         assertTrue("another time zone", same("19:00 North - South", "13:00 North - South"));
         assertFalse("no time zone is 20 minutes off", same("19:00 North - South", "19:20 North - South"));
