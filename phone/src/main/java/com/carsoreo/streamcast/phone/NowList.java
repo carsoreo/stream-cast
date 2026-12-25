@@ -35,6 +35,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -87,11 +88,13 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     private List<Line> lines = List.of();
     private Saved saved;
     private boolean open, allShown, touched, soon;
-    /** Somebody wants it on mobile data too, until the network is another. */
-    private boolean allowed;
+    /** The mobile network on which somebody wants it all the same, or null. Another day it is another one. */
+    private Network allowed;
     private long keptAt;
     /** The page whose stream the TV shows, or null. */
     private String onTv;
+    /** What {@link CastService#looking} said the last time. */
+    private Set<String> looking = Set.of();
 
     private final ConnectivityManager.NetworkCallback changes = new ConnectivityManager.NetworkCallback() {
         @Override
@@ -137,7 +140,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         topic.setOnClickListener(v -> group(false));
         page.setOnClickListener(v -> group(true));
         anyway.setOnClickListener(v -> {
-            allowed = true;
+            allowed = network.getActiveNetwork();
             rounds.nudge();
             show();
         });
@@ -206,16 +209,23 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         show();
     }
 
+    /** While something is on the TV this comes every second. */
     void onTv(String page) {
+        Set<String> looked = looking;
+        looking = CastService.looking();
+        if (Objects.equals(page, onTv) && looking.equals(looked)) return;
         onTv = page;
         if (open) show();
     }
 
     private void networkChanged() {
         if (!open) return;
-        if (!network.isActiveNetworkMetered()) allowed = false;
         rounds.nudge();
         show();
+    }
+
+    private boolean allowed() {
+        return allowed != null && allowed.equals(network.getActiveNetwork());
     }
 
     // The search
@@ -274,7 +284,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         if (rounds.busy() && may) words += "  ·  " + activity.getResources().getQuantityString(R.plurals.pages_done, saved.pages.size(), rounds.done(), saved.pages.size());
         status.setText(words);
         boolean none = network.getActiveNetwork() == null;
-        paused.setVisibility(none || network.isActiveNetworkMetered() && !allowed ? View.VISIBLE : View.GONE);
+        paused.setVisibility(none || network.isActiveNetworkMetered() && !allowed() ? View.VISIBLE : View.GONE);
         why.setText(none ? R.string.no_network : R.string.mobile_data);
         anyway.setVisibility(none ? View.GONE : View.VISIBLE);
         empty.setText(saved.pages.isEmpty() ? R.string.nothing_saved : searching ? R.string.not_found : rounds.busy() && may ? R.string.checking : R.string.nothing_on);
@@ -501,7 +511,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     public boolean mayLoad() {
         Session session = CastService.session();
         boolean needed = session != null && session.state != null && session.state.optBoolean("relayed");          // the stream on the TV goes through this phone
-        return !needed && network.getActiveNetwork() != null && (allowed || !network.isActiveNetworkMetered());
+        return !needed && network.getActiveNetwork() != null && (allowed() || !network.isActiveNetworkMetered());
     }
 
     @Override

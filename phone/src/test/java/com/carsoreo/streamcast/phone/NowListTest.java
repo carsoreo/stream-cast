@@ -1,8 +1,11 @@
 package com.carsoreo.streamcast.phone;
 
 import android.content.Context;
+import android.database.DataSetObserver;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.os.Looper;
 import android.view.View;
 import android.webkit.ServiceWorkerClient;
@@ -25,6 +28,8 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.shadows.ShadowNetwork;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -32,6 +37,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
@@ -147,6 +153,49 @@ public class NowListTest {
         assertEquals(9, lines().size());
         activity.onBackPressed();
         assertEquals(View.GONE, activity.findViewById(R.id.panel).getVisibility());
+    }
+
+    private int paused() {
+        return activity.findViewById(R.id.now_paused).getVisibility();
+    }
+
+    @Test
+    public void whatWasAllowedOnMobileDataIsNotAllowedForEver() {
+        start();
+        assertEquals(View.VISIBLE, paused());
+        activity.findViewById(R.id.now_anyway).performClick();
+        assertEquals(View.GONE, paused());
+        controller.pause().stop();
+        controller.restart().start().resume();
+        settle();
+        assertEquals("the same network", View.GONE, paused());
+        controller.pause().stop();
+        // Home and out again while nobody looks: that is another mobile network.
+        ConnectivityManager network = activity.getSystemService(ConnectivityManager.class);
+        Map<Integer, Network> networks = ReflectionHelpers.getField(shadowOf(network), "netIdToNetwork");
+        networks.put(ConnectivityManager.TYPE_MOBILE, ShadowNetwork.newInstance(77));
+        assertTrue(network.isActiveNetworkMetered());
+        controller.restart().start().resume();
+        settle();
+        assertEquals(View.VISIBLE, paused());
+        controller.pause().stop();
+    }
+
+    @Test
+    public void theRemoteDoesNotDrawTheListEverySecond() {
+        start();
+        int[] drawn = {0};
+        ((ListView) activity.findViewById(R.id.now_list)).getAdapter().registerDataSetObserver(new DataSetObserver() {
+            @Override
+            public void onChanged() {
+                drawn[0]++;
+            }
+        });
+        Panel panel = ReflectionHelpers.getField(activity, "panel");
+        for (int i = 0; i < 5; i++) panel.onTv(A + "1");
+        assertEquals(1, drawn[0]);
+        panel.onTv(null);
+        assertEquals(2, drawn[0]);
     }
 
     @Test
