@@ -121,7 +121,7 @@ which. Before pages from a file are added, it shows them.
 ### Quick settings
 
 Android's quick settings can have a tile that shows what is on; a tap opens the remote. Pull them down all the way, tap the pencil, and drag
-**Stream Cast** up.
+**Stream Cast** up. On a locked phone it leaves the title out.
 
 ### Advertising
 

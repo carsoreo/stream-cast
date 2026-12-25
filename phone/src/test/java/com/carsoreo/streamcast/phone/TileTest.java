@@ -1,5 +1,6 @@
 package com.carsoreo.streamcast.phone;
 
+import android.app.KeyguardManager;
 import android.os.Looper;
 import android.service.quicksettings.Tile;
 
@@ -13,10 +14,12 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -42,6 +45,16 @@ public class TileTest {
         assertEquals("while the quick settings are open", "Channel 5", tile.getLabel());
         assertEquals("Connecting…", tile.getSubtitle());
         assertEquals(Tile.STATE_ACTIVE, tile.getState());
+        KeyguardManager lock = service.getSystemService(KeyguardManager.class);
+        shadowOf(lock).setIsDeviceLocked(true);
+        service.onStartListening();
+        assertEquals("not for everybody who holds the phone", "Stream Cast", tile.getLabel());
+        assertEquals("Connecting…", tile.getSubtitle());
+        assertEquals("Stream Cast, Connecting…", tile.getContentDescription());
+        assertEquals(Tile.STATE_ACTIVE, tile.getState());
+        shadowOf(lock).setIsDeviceLocked(false);
+        service.onStartListening();
+        assertEquals("Channel 5", tile.getLabel());
         service.onStopListening();
         CastService.session().end(true);
         shadowOf(Looper.getMainLooper()).idle();
@@ -49,7 +62,10 @@ public class TileTest {
         service.onStartListening();
         assertEquals("Stream Cast", tile.getLabel());
         assertNull(tile.getSubtitle());
-        service.onStopListening();
+        CastService.watch(() -> { });
+        service.onUnbind(null);
+        assertEquals("Android does not always say that nobody looks any more", 1, ((Set<?>) ReflectionHelpers.getStaticField(CastService.class, "watchers")).size());
+        ((Set<?>) ReflectionHelpers.getStaticField(CastService.class, "watchers")).clear();
         cast.destroy();
         silent.close();
     }
