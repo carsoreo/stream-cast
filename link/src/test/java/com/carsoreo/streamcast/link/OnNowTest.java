@@ -189,6 +189,9 @@ public class OnNowTest {
         now.plays(way(B, "South vs North", "", 0));
         now.plays(way(B, "Channel 5", "", 0));
         assertEquals("another site's Channel 5 is another channel", "FAVOURITES[South vs North] CHANNELS[Channel 5]", groups(false, ""));
+        now.plays(way(B, "North vs South", "Basketball", 0));
+        assertEquals("another sport", "FAVOURITES[South vs North] Basketball[North vs South] CHANNELS[Channel 5]", groups(false, ""));
+        now.gone(way(B, "North vs South", "Basketball", 0).url);
         now.favourite(now.entries(NOW).get(0), false);
         assertEquals("MATCHES[South vs North] CHANNELS[Channel 5]", groups(false, ""));
     }

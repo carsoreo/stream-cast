@@ -94,7 +94,7 @@ public final class OnNow {
         final String key;
         private final String order;
 
-        private Entry(List<Way> found, List<Way> ways, boolean favourite) {
+        private Entry(List<Way> found, List<Way> ways, Set<String> favourites) {
             Way first = found.get(0);
             id = first.url;
             title = first.title.text;
@@ -105,7 +105,8 @@ public final class OnNow {
             for (Way way : found) if (belongs.isEmpty()) belongs = way.belongsTo();
             topic = belongs;
             this.ways = ways;
-            this.favourite = favourite;
+            // Clubs meet in several sports; but not every page says in which.
+            favourite = favourites.contains(key + ABOUT + Title.topicKey(topic)) || favourites.contains(key + ABOUT) || topic.isEmpty() && favourites.stream().anyMatch(one -> one.startsWith(key + ABOUT));
         }
 
         public boolean live() {
@@ -154,6 +155,8 @@ public final class OnNow {
     private static final long SAME_LENGTH_MS = 2_000;
     /** By then a failure may be forgotten. */
     private static final long ENTRIES_MS = 60_000;
+    /** Between title and topic of a favourite. */
+    private static final String ABOUT = " # ";
     private static final int TIME_ZONE_STEP = 15;
     private static final Set<String> CHANNEL_WORDS = Set.of("tv", "channel", "channels", "kanal", "canal", "radio", "news");
 
@@ -262,8 +265,8 @@ public final class OnNow {
 
     public void favourite(Entry entry, boolean now) {
         entries = null;
-        if (now) favourites.add(entry.key);
-        else favourites.remove(entry.key);
+        if (now) favourites.add(entry.key + ABOUT + Title.topicKey(entry.topic));
+        else favourites.removeIf(one -> one.startsWith(entry.key + ABOUT) && (entry.topic.isEmpty() || one.endsWith(ABOUT) || one.endsWith(ABOUT + Title.topicKey(entry.topic))));
     }
 
     /** By the title. When that says little, only on the same site. */
@@ -301,7 +304,7 @@ public final class OnNow {
         for (List<Way> some : alike.values()) for (List<Way> one : together(some)) {
             List<Way> best = new ArrayList<>(one);
             best.sort(Comparator.comparingLong((Way way) -> rank(way, now)).reversed().thenComparing(Comparator.comparingInt((Way way) -> way.height).reversed()));
-            entries.add(new Entry(one, best, favourites.contains(key(one.get(0)))));
+            entries.add(new Entry(one, best, favourites));
         }
         this.entries = entries;
         entriesAt = now;

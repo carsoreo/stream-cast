@@ -131,7 +131,7 @@ public class NowListTest {
         draw("portrait");
         activity.findViewById(R.id.now_page).performClick();
         assertEquals("[Sports today]", lines().get(0));
-        assertTrue(lines().toString(), lines().contains("Northtown - Southport | Live  ·  1080p  ·  now  ·  Second page"));
+        assertTrue(lines().toString(), lines().contains("Northtown - Southport | Live  ·  Football  ·  1080p  ·  now  ·  Second page"));
         draw("by-page");
         activity.findViewById(R.id.now_topic).performClick();
         activity.findViewById(R.id.now_find).performClick();

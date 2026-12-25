@@ -66,7 +66,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
 
     /** News is collected for so long. */
     private static final int SHOW_MS = 700;
-    private static final int KEEP_MS = 10_000;
+    private static final int KEEP_MS = 60_000;
     private static final int MOST_NAMES = 2;
 
     private final Activity activity;
@@ -365,6 +365,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         OnNow.Entry entry = line.entry;
         List<String> words = new ArrayList<>();
         words.add(activity.getString(entry.live() ? R.string.live : R.string.video));
+        if (line.group.kind != OnNow.Kind.TOPIC && !entry.topic.isEmpty()) words.add(entry.topic);
         if (entry.height() > 0) words.add(activity.getString(R.string.lines, entry.height()));
         words.add(ago(now() - entry.seen()));
         String pages = names(entry.pages(), line.group.kind == OnNow.Kind.PAGE ? line.group.name : null);
