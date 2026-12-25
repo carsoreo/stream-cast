@@ -51,6 +51,8 @@ final class Session {
 
     private static final int LOST_MS = 180_000;
     private static final int STOP_TRIES = 4;
+    /** A TV in standby may only hear the second one. */
+    private static final int BRING_TRIES = 2;
     /** The TV has said yes, and shows nothing of it. */
     private static final int NOT_THERE_MS = 30_000;
     /** Or near the start. */
@@ -167,13 +169,22 @@ final class Session {
         Stream direct = stream;
         Relay through = relay;
         later(() -> {
-            try {
-                play(direct, through, false);
-            } catch (IOException e) {
-                handler.post(() -> {
-                    if (!ended) listener.notSent(TvLink.Refused.is(e, "closed"));
-                });
+            IOException failed = null;
+            for (int i = 0; i < BRING_TRIES; i++) {
+                try {
+                    play(direct, through, false);
+                    return;
+                } catch (TvLink.Refused e) {
+                    failed = e;
+                    break;
+                } catch (IOException e) {
+                    failed = e;
+                }
             }
+            boolean closed = TvLink.Refused.is(failed, "closed");
+            handler.post(() -> {
+                if (!ended) listener.notSent(closed);
+            });
         });
     }
 
