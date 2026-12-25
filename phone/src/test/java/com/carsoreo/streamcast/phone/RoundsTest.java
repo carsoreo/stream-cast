@@ -230,6 +230,23 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
     }
 
     @Test
+    public void manyThatPlayAreAskedOneAfterAnother() {
+        String[] links = new String[9];
+        for (int i = 0; i < links.length; i++) links[i] = "one.example/" + i + "=Channel " + i;
+        all(links);
+        for (int i = 0; i < links.length; i++) plays("one.example/" + i);
+        opened.clear();
+        wait(Rounds.PLAYS_MS + 15_000);
+        for (int i = 0; i < links.length; i++) {
+            assertTrue(asked.size() <= 6);
+            asked.remove(asked.keySet().iterator().next()).accept(true);
+            wait(0);
+        }
+        assertEquals("no page only because the places were taken", List.of(), opened);
+        assertEquals(0, asked.size());
+    }
+
+    @Test
     public void ofSeveralPagesWithTheSameThingOneIsEnough() {
         all("one.example/a=Ash - Birch", "one.example/b=Birch vs Ash", "one.example/c=Cedar - Elm");
         plays("one.example/a");

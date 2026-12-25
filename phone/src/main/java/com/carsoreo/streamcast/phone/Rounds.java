@@ -60,6 +60,8 @@ final class Rounds {
 
     private static final int AT_ONCE = 3;
     private static final int ONE_SITE = 2;
+    /** With those whose stream is asked without its page. */
+    private static final int ASKED_AT_ONCE = 6;
     private static final int SITE_PAUSE_MS = 500;
     /** Of one saved page with all its links, in one round. */
     private static final int EACH = 150;
@@ -447,7 +449,11 @@ final class Rounds {
         for (Rank rank : order) {
             for (Job job : waiting) {
                 if (job.rank != rank || beingLookedAt(job.url)) continue;
-                if (isKnown(job) || mayAsk(job)) return job;
+                if (isKnown(job)) return job;
+                if (mayAsk(job)) {
+                    if (going.size() < ASKED_AT_ONCE) return job;
+                    continue;          // its turn comes: no reason to open its page
+                }
                 if (full) continue;
                 if (mayOpen(job, now)) return job;
             }
@@ -469,7 +475,7 @@ final class Rounds {
     /** The stream itself, without its page. */
     private boolean mayAsk(Job job) {
         Known one = known.get(job.url);
-        return job.anew && !job.whole && one != null && one.item != null && going.size() < 2 * AT_ONCE;
+        return job.anew && !job.whole && one != null && one.item != null;
     }
 
     private boolean mayOpen(Job job, long now) {
