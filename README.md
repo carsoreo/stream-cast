@@ -200,3 +200,9 @@ stream and the token.
   the Wi-Fi at full speed then
 - HLS playlists with variables (`EXT-X-DEFINE`) do not go through the relay
 - DRM: *Protected stream*
+
+## Support
+
+If this saved you some time, you can buy me a coffee. It stays free either way.
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-187542?style=for-the-badge&logo=buymeacoffee&logoColor=white)](https://buymeacoffee.com/carsore)
