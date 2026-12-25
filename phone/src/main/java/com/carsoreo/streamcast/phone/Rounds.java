@@ -179,6 +179,7 @@ final class Rounds {
         known.values().removeIf(one -> one.item == null);
         for (Source source : sources) {
             source.scan = null;
+            source.busy = false;
             source.at = NEVER;
         }
         for (Known one : known.values()) one.at = NEVER;

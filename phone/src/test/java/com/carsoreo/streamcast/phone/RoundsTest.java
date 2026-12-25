@@ -381,6 +381,9 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
         nothing("one.example/", "one.example/a=Ash - Birch", "one.example/b=B");
         wait(1_000);
         assertEquals("[one.example/a, one.example/b]", open());
+        rounds.anew();
+        wait(1_000);
+        assertEquals("in the middle of a round too", "[one.example/]", open());
         assertEquals("Ash - Birch1", list());
     }
 }
