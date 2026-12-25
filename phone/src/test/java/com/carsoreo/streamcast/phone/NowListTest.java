@@ -4,10 +4,12 @@ import android.content.Context;
 import android.database.DataSetObserver;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Insets;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Looper;
 import android.view.View;
+import android.view.WindowInsets;
 import android.webkit.ServiceWorkerClient;
 import android.webkit.ServiceWorkerController;
 import android.webkit.ServiceWorkerWebSettings;
@@ -16,7 +18,10 @@ import android.widget.ListView;
 import android.widget.TextView;
 
 import com.carsoreo.streamcast.link.OnNow;
+import com.carsoreo.streamcast.link.Stream;
+import com.carsoreo.streamcast.link.TvLink;
 
+import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -24,6 +29,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.Implementation;
@@ -34,6 +40,8 @@ import org.robolectric.util.ReflectionHelpers;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -203,6 +211,45 @@ public class NowListTest {
     public void sideways() throws IOException {
         start();
         draw("landscape");
+        View search = activity.findViewById(R.id.now_search), bar = activity.findViewById(R.id.now_bar), tabs = activity.findViewById(R.id.tabs);
+        activity.findViewById(R.id.now_find).performClick();
+        assertEquals("one row: above the keyboard there is no room for more", tabs, search.getParent());
+        assertEquals(View.VISIBLE, search.getVisibility());
+        assertEquals(View.GONE, bar.getVisibility());
+        assertTrue(search.hasFocus());
+        draw("landscape-search");
+        RuntimeEnvironment.setQualifiers("+port");
+        activity.onConfigurationChanged(activity.getResources().getConfiguration());
+        assertEquals(activity.findViewById(R.id.panel), search.getParent());
+        assertEquals(View.VISIBLE, bar.getVisibility());
+        assertTrue(search.hasFocus());
+        activity.onBackPressed();
+        assertEquals(View.GONE, search.getVisibility());
+        assertEquals(View.VISIBLE, bar.getVisibility());
+    }
+
+    private void keyboard(int height) {
+        activity.getWindow().getDecorView().dispatchApplyWindowInsets(new WindowInsets.Builder().setSystemWindowInsets(Insets.of(0, 0, 0, height)).build());
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    public void sidewaysTheRemoteMakesRoomForTheKeyboard() throws Exception {
+        start();
+        ServerSocket silent = new ServerSocket(0, 0, InetAddress.getLoopbackAddress());          // a TV that does not answer yet
+        TvLink tv = new TvLink("127.0.0.1:" + silent.getLocalPort(), "token");
+        Stream stream = Stream.parse(new JSONObject("{\"id\": \"1\", \"url\": \"https://cdn.example/a.m3u8\", \"kind\": \"HLS\", \"title\": \"Channel 5\", \"headers\": {}, \"hosts\": {}}"));
+        CastService.play(activity, tv, stream, 0, A, null, List.of());
+        ServiceController<CastService> service = Robolectric.buildService(CastService.class, shadowOf(activity.getApplication()).getNextStartedService()).create().startCommand(0, 1);
+        settle();
+        View remote = activity.findViewById(R.id.remote);
+        assertEquals(View.VISIBLE, remote.getVisibility());
+        keyboard(400);
+        assertEquals(View.GONE, remote.getVisibility());
+        keyboard(0);
+        assertEquals(View.VISIBLE, remote.getVisibility());
+        service.destroy();
+        silent.close();
     }
 
     @Test

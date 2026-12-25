@@ -87,7 +87,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     private final Runnable show = this::show;
     private List<Line> lines = List.of();
     private Saved saved;
-    private boolean open, allShown, touched, soon;
+    private boolean open, allShown, touched, soon, wide;
     /** The mobile network on which somebody wants it all the same, or null. Another day it is another one. */
     private Network allowed;
     private long keptAt;
@@ -174,6 +174,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         if (open == now) return;
         open = now;
         for (View view : new View[]{bar, list, find}) view.setVisibility(now ? View.VISIBLE : View.GONE);
+        place();
         if (now) {
             network.registerDefaultNetworkCallback(changes);
             show();
@@ -187,14 +188,33 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         rounds.run(now);
     }
 
-    /** Sideways there is little height: the bar goes next to the tabs. */
+    /** Sideways there is little height: the bar goes next to the tabs, and the search takes its place. Above the keyboard there is room for one row. */
     void arrange(boolean wide) {
-        ViewGroup tabs = activity.findViewById(R.id.tabs), panel = activity.findViewById(R.id.panel), now = (ViewGroup) bar.getParent();
-        if ((now == tabs) == wide) return;
-        now.removeView(bar);
+        this.wide = wide;
         activity.findViewById(R.id.tabs_gap).setVisibility(wide ? View.GONE : View.VISIBLE);
-        if (wide) tabs.addView(bar, tabs.indexOfChild(find), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        else panel.addView(bar, panel.indexOfChild(search) + 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        place();
+    }
+
+    private void place() {
+        ViewGroup tabs = activity.findViewById(R.id.tabs);
+        boolean searching = search.getVisibility() == View.VISIBLE;
+        move(search, wide, 1);
+        move(bar, wide, 1 + ((ViewGroup) tabs.getParent()).indexOfChild(search));
+        bar.setVisibility(open && !(wide && searching) ? View.VISIBLE : View.GONE);
+    }
+
+    /** @param at where it belongs when it has a row of its own */
+    private void move(View view, boolean beside, int at) {
+        ViewGroup tabs = activity.findViewById(R.id.tabs), panel = activity.findViewById(R.id.panel), now = (ViewGroup) view.getParent();
+        if ((now == tabs) == beside) return;
+        boolean focus = view.hasFocus();
+        LinearLayout.LayoutParams size = (LinearLayout.LayoutParams) view.getLayoutParams();
+        size.width = beside ? 0 : ViewGroup.LayoutParams.MATCH_PARENT;
+        size.weight = beside ? 1 : 0;
+        now.removeView(view);
+        if (beside) tabs.addView(view, tabs.indexOfChild(find), size);
+        else panel.addView(view, at, size);
+        if (focus) view.requestFocus();
     }
 
     /** @return whether there was a search to leave */
@@ -232,6 +252,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
 
     private void openSearch() {
         search.setVisibility(View.VISIBLE);
+        place();
         find.setImageResource(R.drawable.ic_close);
         find.setContentDescription(activity.getString(R.string.close));
         search.requestFocus();
@@ -245,6 +266,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         find.setImageResource(R.drawable.ic_search);
         find.setContentDescription(activity.getString(R.string.search));
         search.setVisibility(View.GONE);
+        place();
     }
 
     private void keyboard(boolean there) {

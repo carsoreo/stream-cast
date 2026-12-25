@@ -16,6 +16,7 @@ import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.RenderProcessGoneDetail;
@@ -80,6 +81,10 @@ public final class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback wholeOver;
     private final Set<String> notLoaded = new HashSet<>();
     private boolean seeking;
+    /** Something is on the TV. */
+    private boolean casting;
+    /** The keyboard is there. */
+    private boolean typing;
     private long crashedAt = -CRASH_MS;
     private boolean away;
     /** The page to load as soon as somebody looks. */
@@ -178,6 +183,11 @@ public final class MainActivity extends Activity {
                 seeking = false;
                 if (CastService.session() != null) CastService.session().command("seek", bar.getProgress());
             }
+        });
+
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+            keyboard(insets);
+            return v.onApplyWindowInsets(insets);
         });
 
         PageWatch.watchServiceWorkers();
@@ -300,11 +310,24 @@ public final class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration now) {
         super.onConfigurationChanged(now);
         arrange();
+        showRemote();
     }
 
-    /** Sideways there is little height: the remote goes into one row. */
+    private boolean wide() {
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    @SuppressWarnings("deprecation")          // the new way starts with Android 11
+    private void keyboard(WindowInsets insets) {
+        boolean now = insets.getSystemWindowInsetBottom() > insets.getStableInsetBottom();
+        if (now == typing) return;
+        typing = now;
+        showRemote();          // at once: in a field that has no height for a moment, nobody can type any more
+    }
+
+    /** Sideways there is little height: the remote goes into one row, and away while somebody types. */
     private void arrange() {
-        boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        boolean wide = wide();
         ((LinearLayout) remote).setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         ((LinearLayout) remote).setGravity(wide ? Gravity.CENTER_VERTICAL : Gravity.NO_GRAVITY);
         LinearLayout.LayoutParams info = new LinearLayout.LayoutParams(wide ? 0 : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, wide ? 1 : 0);
@@ -688,8 +711,9 @@ public final class MainActivity extends Activity {
 
     private void showRemote() {
         Session session = CastService.session();
-        if ((session == null) == (remote.getVisibility() == View.VISIBLE)) {
-            remote.setVisibility(session == null ? View.GONE : View.VISIBLE);
+        remote.setVisibility(session == null || typing && wide() ? View.GONE : View.VISIBLE);
+        if ((session != null) != casting) {
+            casting = session != null;
             showFound();
             if (session == null && !away) connector.resume();          // something may still be on: what was there before, or one that could not be stopped
         }
