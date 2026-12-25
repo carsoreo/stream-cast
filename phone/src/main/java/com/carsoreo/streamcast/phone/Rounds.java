@@ -144,12 +144,9 @@ final class Rounds {
     private final List<Job> waiting = new ArrayList<>(), going = new ArrayList<>();
     private final Set<String> asked = new HashSet<>();
     private final Map<String, Long> sites = new HashMap<>();
-    private final Map<String, Known> known = new LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Known> eldest) {
-            return size() > KEEP;
-        }
-    };
+    private final Map<String, Known> known = lastOnes();
+    /** When something begins behind a link, as the pages say. */
+    private final Map<String, Long> begins = lastOnes();
     private final Runnable tick = this::tick;
     private final Runnable next = this::next;
     private boolean running;
@@ -166,6 +163,15 @@ final class Rounds {
         this.eyes = eyes;
         this.phone = phone;
         this.listener = listener;
+    }
+
+    private static <T> Map<String, T> lastOnes() {
+        return new LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, T> eldest) {
+                return size() > KEEP;
+            }
+        };
     }
 
     // From outside
@@ -257,7 +263,7 @@ final class Rounds {
         entries.removeIf(entry -> entry.soon || onNow.marks.isHidden(entry, now));
         for (OnNow.Entry entry : entries) if (now - entry.seen() > PLAYS_MS) again(entry.ways.get(0));
         for (OnNow.Entry entry : entries) for (OnNow.Way way : entry.ways) if (now - way.seen > OTHERS_MS) again(way);
-        for (Source source : sources) if (!source.busy && now - source.at > PAGE_MS) look(source);
+        for (Source source : sources) if (!source.busy && (now - source.at > PAGE_MS || onNow.hasBegun(source.page, source.at, now))) look(source);
         next();
         listener.changed();
     }
@@ -492,8 +498,8 @@ final class Rounds {
     private boolean isKnown(Job job) {
         Known one = known.get(job.url);
         if (job.anew || one == null) return false;
-        long begins = onNow.startsAt(job.url);
-        boolean begun = one.item == null && begins > one.at && begins <= phone.now();
+        long at = begins.getOrDefault(job.url, 0L);
+        boolean begun = one.item == null && at > one.at && at <= phone.now();
         return !begun && phone.now() - one.at < (one.item != null ? OTHERS_MS : NOTHING_MS);
     }
 
@@ -568,6 +574,7 @@ final class Rounds {
                     now.at = phone.now();
                     known.put(job.url, now);
                 }
+                if (links != null) for (PageLinks.Link link : links.links) if (link.starts > 0) begins.put(link.url, link.starts);
                 finish(job, among, item, again, links);
             }
         });

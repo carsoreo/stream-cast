@@ -460,6 +460,14 @@ public class OnNowTest {
     }
 
     @Test
+    public void theClockOfThePageIsLeftOutWhereTheStartIsKnown() {
+        now.soon(A, List.of(begins(A, "01:29 Brass Band", 30), begins(A, "Evening Concert - 7:30 pm", 40), begins(A, "3:10 to Yuma", 50), begins(A, "20:00", 60)));
+        assertEquals("[Brass Band, Evening Concert, to Yuma, 20:00]", now.entries(NOW).stream().map(e -> e.title).collect(Collectors.toList()).toString());
+        now.plays(way(B, "01:29 Brass Band", "", 0));
+        assertEquals("01:29 Brass Band", now.entries(NOW).get(0).title);
+    }
+
+    @Test
     public void theHourSetsTwoApart() {
         assertTrue(same(begins(A, "North - South", 0), begins(B, "North - South", 15)));
         assertFalse(same(begins(A, "North - South", 0), begins(B, "North - South", 120)));

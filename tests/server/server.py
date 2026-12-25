@@ -300,7 +300,7 @@ def times_page(number, begun):
         at = begun + minutes * 60
         utc = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at))
         when = {"time": f'<time datetime="{utc}Z">{utc[11:16]}</time>', "data": f'<span data-start="{int(at)}" data-updated="{int(at) + 7200}">{utc[11:16]}</span>',
-                "zone": f'<time datetime="{time.strftime("%Y-%m-%dT%H:%M", time.gmtime(at + 7200))}+0200">later</time>', "none": f'<time datetime="{utc}">{utc[11:16]}</time>'}[how]
+                "zone": f'<time datetime="{time.strftime("%Y-%m-%dT%H:%M", time.gmtime(at + 7200))}+0200">{utc[11:16]}</time>', "none": f'<time datetime="{utc}">{utc[11:16]}</time>'}[how]
         if before != (over, heading):
             body += (f"<h2>{over}</h2>" if over and over not in before else "") + f"<h{3 if over else 2}>{heading}</h{3 if over else 2}>"
         before = over, heading

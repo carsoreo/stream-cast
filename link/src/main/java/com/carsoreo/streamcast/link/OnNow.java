@@ -139,7 +139,8 @@ public final class OnNow {
             id = found.get(0).url;
             // One that surely has two sides says it best.
             Way first = found.stream().filter(said::certain).findFirst().orElse(found.get(0));
-            title = first.title.text;
+            // With the start on this phone's clock, the one on the page's would only confuse.
+            title = found.stream().anyMatch(way -> way.starts > 0) ? Title.withoutTime(first.title.text) : first.title.text;
             order = inOrder(title);
             Set<String> sports = new LinkedHashSet<>();
             keys.add(Marks.key(first.title.key(), first.title.says(), first.url));
@@ -319,9 +320,10 @@ public final class OnNow {
         entries = null;
     }
 
-    /** When something is said to begin there, or 0. */
-    public long startsAt(String url) {
-        return soon.containsKey(url) ? soon.get(url).starts : 0;
+    /** Something on this saved page should have begun since then. */
+    public boolean hasBegun(String page, long since, long now) {
+        for (Way way : soon.values()) if (way.starts > since && way.starts <= now && way.pages.contains(page)) return true;
+        return false;
     }
 
     private void put(Map<String, Way> ways, Way way) {

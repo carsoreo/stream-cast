@@ -479,10 +479,11 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
         open.remove("one.example/").done(null, null, false, links);
         wait(SITE_PAUSE);
         assertEquals("not looked at again before", "[]", open());
-        wait(Rounds.PAGE_MS + 15_000);
+        wait(2 * 60_000);
+        assertEquals("it has begun: no need to wait for the page's turn", "[one.example/]", open());
         open.remove("one.example/").done(null, null, false, links);
         wait(2 * SITE_PAUSE);
-        assertTrue("it has begun", open().contains("one.example/a"));
+        assertTrue(open(), open().contains("one.example/a"));
         plays("one.example/a");
         assertEquals("Ash - Birch1", list());
         assertFalse(onNow.entries(now).get(0).soon);

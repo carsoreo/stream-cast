@@ -223,6 +223,15 @@ public final class Title {
         return new Title(text, topic, belongs, around, strong || time >= 0, time, left, right, loose && strong, behind, null);
     }
 
+    /** "19:00 Brass Band" is "Brass Band". */
+    static String withoutTime(String text) {
+        for (Matcher at = TIME.matcher(text); at.find(); ) {
+            String rest = (at.start() == 0 ? text.substring(at.end()) : at.end() == text.length() ? text.substring(0, at.start()) : "").replaceAll("^[\\s:|,·\\-–—]+|[\\s:|,·\\-–—]+$", "");
+            if (!telling(rest).isEmpty()) return rest;
+        }
+        return text;
+    }
+
     /** "Women", "U19 Highlights". */
     private static boolean onlySetsApart(String text) {
         List<String> words = words(text);
