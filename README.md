@@ -80,7 +80,7 @@ and lists are the same on every page of a site. It also stops at the first strea
 log out or delete something, are never opened by themselves.
 
 The **star** has the saved pages, in two tabs: what is **On now** on all of them, and the pages themselves under **Saved**. There, a tap on one
-opens its list right away; a long press opens only the page, renames or removes it.
+opens its list right away; a long press opens only the page, renames or removes it, or hides it from **On now**.
 
 ### On now
 
@@ -90,19 +90,38 @@ the last time is there at once, with its age, and pale until it has been checked
 - **The same thing on several pages is one entry.** The page that worked last goes first. When the TV cannot play that one, or it has not begun
   after 40 seconds, the next page is tried by itself, also with the phone's screen off. A long press shows them all, to choose one or to open the page
 - **Topic** groups by what the sites' own headings and links say, such as a league, films or channels; **Page** by saved page. The magnifying
-  glass searches titles, topics and pages. **Add to favorites** (long press) keeps something on top whenever it plays
+  glass searches titles, topics and pages. A league stands under its sport when one of the pages says which that is
+- **Favorites** come first. **Add to favorites** (long press) offers a match itself, or one of its teams wherever it plays. Any other word
+  works too, such as a league: search for it and tap the star, or **⋮ > Favorites**, where all of them are
+- **Hide today** and **Hide for good** (long press) put something away, also a page. Today ends at 5 in the morning. The line **2 hidden** at the
+  end has them all; a tap shows one again
+- **Soon** has what begins in the next twelve hours, with the time on your clock. Only where a page gives the time in a way that cannot be
+  misread: `<time datetime>` with a time zone, or a number of seconds. "19:00" alone may be another country's, so it is left out
 - Pages without a stream go into one line at the end. Look there for those that want a login or ask whether you are human: tap one to open it,
   and do what it asks
 
 Two entries become one only when all that is known about them fits: the names of both sides, or a title of at least three words that say
 something, and nothing against it, such as another sport, "Women", "U19", "Highlights", another length, or another time on the same page. When
-in doubt they stay apart, so the same match may be there twice. The tests in `OnNowTest` have the rule and its examples.
+in doubt they stay apart, so the same match may be there twice. "A at B" and "A-B" are a match when it is about sport, or when another page is
+sure of it; "FC" may be missing; "LA - NY" needs the same league or time as well. The tests in `OnNowTest` have the rule and its examples.
 
 The app only looks while the list is on the screen: three pages at a time, two of one site. It goes up to three pages down, as above, but
 only one when the saved page plays something itself. Pictures and videos are not loaded. What plays is checked again after five minutes,
 mostly without opening its page, a saved page after ten, the other pages of an entry after fifteen, and a link without a stream after
 twenty. After 480 pages or 200 MB in ten minutes it waits for the next ten. On mobile data it waits until you tap **Check**, and the limit
 is 40 MB. While the phone passes a stream on to the TV, it looks for nothing. **Reload** starts from the beginning.
+
+### Export and import
+
+**⋮ > Export pages** makes a small file of the saved pages and the favorites, to share or to save; **⋮ > Import pages** adds what is new in
+one. For another phone, or before an app with another key has to be installed anew. There are no cookies in it, nothing about the TV, no
+addresses at home, and no keys: of `…/live?token=…` only `…/live` is left, and a page whose address needs its key is left out. The app says
+which. Before pages from a file are added, it shows them.
+
+### Quick settings
+
+Android's quick settings can have a tile that shows what is on; a tap opens the remote. Pull them down all the way, tap the pencil, and drag
+**Stream Cast** up.
 
 ### Advertising
 
@@ -151,7 +170,8 @@ nobody can see from the signature who made the app. What that needs, once:
    `signingConfigs.debug`
 4. The fingerprint next to the download: `apksigner verify --print-certs phone-release.apk`
 
-An app with another key does not install over one with the old key. It has to be removed first, and the saved pages and pairings go with it.
+An app with another key does not install over one with the old key. It has to be removed first, and the saved pages and pairings go with it:
+export the pages before, import them after, and pair again.
 
 | | Package | Android |
 |---|---|---|
@@ -189,6 +209,7 @@ cookie. Open `http://<computer>:8080` in the phone app.
 | Ways to a player | Players that wait for a tap or two, sit in frames, or hide their playlist |
 | Hub | Links to all of these, some dead or protected ones, and one that leads past advertising to a stream three pages down |
 | Many sites | Forty hubs with the same matches and films, each in words of its own, for **On now**. Some links are dead, and every tenth site asks whether you are human |
+| Timetable 1, 2 | Matches that begin 4 minutes and more after the server has started, and streams that only play from then on |
 
 `--expires 60` lets links run out after a minute, `--refuse-with 410` changes what they answer then, `--window 3` makes the live
 window shorter. The server prints every request and why it was refused, without cookies or tokens.
@@ -251,7 +272,7 @@ Errors have a status and one word: 400 `json` `stream` `command`, 403 `pair` `co
 with this `id` is no longer on) `closed` (the app would have to be on the screen), 429 `wait`.
 
 `away`, `choices`, `choose` and `closed` are new in 1.1. The phone app and the TV app of 1.0 work with those of 1.1, without what is new.
-1.2 changes nothing here: its phone app goes with the TV app of 1.0 or 1.1.
+1.2 and 1.3 change nothing here: their phone app goes with the TV app of 1.0 or newer.
 
 ## Safety
 
@@ -263,6 +284,7 @@ with this `id` is no longer on) `closed` (the app would have to be on the screen
 - Requests from pages in a browser are refused
 - What is on the TV is kept on the phone with its cookies, for twelve hours at most, until it is stopped
 - **On now** keeps titles and the addresses of pages on the phone, no streams and no cookies: live ones for twelve hours, videos for a week
+- A file with saved pages goes through the same sieve on its way in: nothing at home, no keys, web addresses only
 - Cookies only go to the host they are for, also after a redirect. Neither app writes to the system log; the phone's own report holds no cookies or keys
 - The relay on the phone has a secret address, runs only while it is needed, and passes on only the hosts that the stream names. Only the
   sites of the stream and its page get the browser's cookies
@@ -273,7 +295,8 @@ stream and the token.
 
 ## Not there yet
 
-- **On now** knows a topic only from headings that are headings in the page, and takes no notice of start times
+- **On now** knows a topic only from headings that are headings in the page, and a start time only from those that name their time zone
+- Two teams of the same two towns can still be one entry when neither page says which sport it is
 - Out of standby the app only opens when the TV keeps its network on; many have a setting for that
 - The list misses links that are not links but scripts, and lists in a frame of another site
 - Captions inside the picture (CEA-608) that a playlist does not mention are offered as soon as the first words have come
