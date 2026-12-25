@@ -133,6 +133,54 @@ public class TriesTest implements Tries.Memory, Tries.Tv {
     }
 
     @Test
+    public void oneThatBeginsLateStays() {
+        known.add(A);
+        begin(A, B, C);
+        tries.said(A, "loading", false);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(41));
+        assertEquals("play a, failed a", done());
+        assertEquals(Set.of(B, C), tries.looking());
+        tries.said(A, "loading", false);
+        assertEquals(1, open.size());
+        tries.said(A, "playing", false);
+        assertEquals("the others are no longer needed", 0, open.size());
+        assertEquals(Set.of(), tries.looking());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(21));
+        assertEquals("worked a", done());
+        tries.said(A, "error", false);
+        assertEquals("but their turn may still come", Set.of(B, C), tries.looking());
+    }
+
+    @Test
+    public void whenNoOtherHasAStreamTheLateOneStays() {
+        known.add(A);
+        begin(A, B);
+        tries.said(A, "loading", false);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(41));
+        open.remove(B).done(null, null, false, null);
+        tries.said(A, "loading", false);
+        tries.said(A, "playing", false);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(21));
+        assertEquals("play a, failed a, gone b, worked a", done());
+    }
+
+    @Test
+    public void anAppThatWasLeftOnTheTvIsNotBroughtBack() {
+        known.addAll(Set.of(A, B));
+        begin(A, B);
+        tries.said(A, "loading", false);
+        tries.said(A, "away", false);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(100));
+        assertEquals("play a", done());
+        known.remove(B);
+        tries.said(A, "loading", false);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(41));
+        assertEquals("on the screen again it counts again", 1, open.size());
+        tries.said(A, "away", false);
+        assertEquals(0, open.size());
+    }
+
+    @Test
     public void nothingAnywhere() {
         begin(A, B);
         open.remove(A).done(null, null, true, null);

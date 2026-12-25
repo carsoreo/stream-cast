@@ -61,6 +61,8 @@ final class Tries {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Tv tv;
     private OnNow.Way now;
+    /** The one that had not begun in time: it may still do so while another page is being looked at. Else null. */
+    private OnNow.Way late;
     private Runnable looking;
     /** Something was on the TV: then its error says enough. */
     private boolean played, steady, over;
@@ -82,6 +84,11 @@ final class Tries {
 
     private void next() {
         if (over) return;
+        if (ways.isEmpty() && late != null) {
+            stay();
+            tv.changed();
+            return;
+        }
         if (ways.isEmpty()) {
             now = null;
             if (!played) tv.nothing();
@@ -126,6 +133,7 @@ final class Tries {
 
     private void play(Stream stream, long at) {
         played = true;
+        late = null;
         tv.play(stream, at, now);
     }
 
@@ -136,9 +144,28 @@ final class Tries {
         memory.tried(way, true);
     }
 
-    /** What the TV says about the stream of this page. @param renewing it gets another link for it */
+    /** Back to the one that is still on the TV. */
+    private void stay() {
+        if (looking != null) {
+            looking.run();
+            ways.add(0, now);
+        }
+        looking = null;
+        now = late;
+        late = null;
+        state = "";
+    }
+
+    /**
+     * What the TV says about the stream of this page.
+     *
+     * @param state    "away" when its app was left there: then nobody waits for another page, which would bring it back
+     * @param renewing it gets another link for it
+     */
     void said(String page, String state, boolean renewing) {
-        if (over || now == null || looking != null || !now.url.equals(page) || renewing) return;
+        if (over || now == null) return;
+        if (late != null && late.url.equals(page) && Set.of("playing", "paused", "away").contains(state)) stay();
+        if (looking != null || !now.url.equals(page) || renewing) return;
         if (state.equals(this.state)) return;
         this.state = state;
         handler.removeCallbacks(stuck);
@@ -153,7 +180,10 @@ final class Tries {
     }
 
     private void stuck() {
-        if (!over && now != null && looking == null && state.equals("loading") && !ways.isEmpty()) failed();
+        if (!over && now != null && looking == null && state.equals("loading") && !ways.isEmpty()) {
+            late = now;
+            failed();
+        }
     }
 
     private void failed() {

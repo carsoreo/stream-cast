@@ -183,7 +183,7 @@ public final class CastService extends Service implements Session.Listener {
 
     @Override
     public void changed() {
-        if (tries != null && session != null) tries.said(session.page(), session.field("state"), session.refreshing() || session.away());
+        if (tries != null && session != null) tries.said(session.page(), session.away() ? "away" : session.field("state"), session.refreshing() && !session.away());
         String now = session == null ? "" : session.title() + words(this, session) + session.field("state");
         if (!now.equals(shown)) {
             shown = now;
