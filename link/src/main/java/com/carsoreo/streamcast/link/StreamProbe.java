@@ -1,6 +1,8 @@
 package com.carsoreo.streamcast.link;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -224,10 +226,11 @@ public final class StreamProbe {
         }
     }
 
-    private static byte[] start(Fetch.Answer answer) throws IOException {
+    private byte[] start(Fetch.Answer answer) throws IOException {
+        InputStream body = inTime(answer.body);
         byte[] all = new byte[SOME_BYTES];
         int n = 0;
-        for (int more; n < all.length && (more = answer.body.read(all, n, all.length - n)) >= 0; ) n += more;
+        for (int more; n < all.length && (more = body.read(all, n, all.length - n)) >= 0; ) n += more;
         return java.util.Arrays.copyOf(all, n);
     }
 
@@ -235,13 +238,28 @@ public final class StreamProbe {
         try (Fetch.Answer answer = get(url, null)) {
             Text text = new Text();
             text.url = answer.url;
-            text.text = TvLink.read(answer.body, LARGEST_PLAYLIST);
+            text.text = TvLink.read(inTime(answer.body), LARGEST_PLAYLIST);
             return text;
         }
     }
 
-    private Fetch.Answer get(String url, String range) throws IOException {
+    private void inTime() throws IOException {
         if (stopped.getAsBoolean() || System.nanoTime() - since > GIVE_UP_MS * 1_000_000L) throw new IOException("stopped");
+    }
+
+    /** A server that sends a byte now and then would hold this for hours. */
+    private InputStream inTime(InputStream body) {
+        return new FilterInputStream(body) {
+            @Override
+            public int read(byte[] to, int at, int most) throws IOException {
+                inTime();
+                return super.read(to, at, most);
+            }
+        };
+    }
+
+    private Fetch.Answer get(String url, String range) throws IOException {
+        inTime();
         Fetch.Answer answer = Fetch.get(url, headers, range);
         if (answer.status != 200 && answer.status != 206) {
             answer.close();

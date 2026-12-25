@@ -77,6 +77,24 @@ public class StreamProbeTest {
         assertEquals("status 404", look("list.m3u8", Media.Kind.HLS).problem);
     }
 
+    @Test(timeout = 8_000)
+    public void aServerThatNeverComesToAnEnd() {
+        server.createContext("/slow", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            for (int i = 0; i < 100; i++) {
+                exchange.getResponseBody().write('#');
+                exchange.getResponseBody().flush();
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException e) {
+                    break;
+                }
+            }
+        });
+        long until = System.nanoTime() + 1_000_000_000L;
+        assertEquals("IOException", StreamProbe.look(new Stream("1", site + "slow", Media.Kind.HLS, "", Map.of(), Map.of()), site, () -> System.nanoTime() > until).problem);
+    }
+
     @Test
     public void dash() {
         files.put("a.mpd", "<MPD type=\"static\" mediaPresentationDuration=\"PT1H2M3.5S\"><Representation height=\"720\"/><Representation height=\"1080\"/></MPD>");
