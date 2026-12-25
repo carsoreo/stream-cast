@@ -65,6 +65,17 @@
     <string name="allow_ads">Allow ads on this site</string>
     <string name="block_ads">Block ads on this site</string>
     <string name="report">Report</string>
+    <string name="export_pages">Export pages</string>
+    <string name="import_pages">Import pages</string>
+    <string name="save">Save</string>
+    <string name="add">Add</string>
+    <string name="left_out">Left out, at home or with a key: %s</string>
+    <string name="without_key">Without its key: %s</string>
+    <string name="saved_file">File saved</string>
+    <string name="not_written">File not saved</string>
+    <string name="not_our_file">Not a Stream Cast file</string>
+    <string name="nothing_new">Nothing new</string>
+    <string name="no_files">No app for files</string>
     <string name="share">Share</string>
     <string name="clear">Clear</string>
     <string name="close">Close</string>
@@ -97,6 +108,14 @@
     <plurals name="pages_without">
         <item quantity="one">%d page without a stream</item>
         <item quantity="other">%d pages without a stream</item>
+    </plurals>
+    <plurals name="pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+    <plurals name="favourites_count">
+        <item quantity="one">%d favorite</item>
+        <item quantity="other">%d favorites</item>
     </plurals>
     <plurals name="streams">
         <item quantity="one">%d stream</item>

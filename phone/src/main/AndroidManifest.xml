@@ -43,5 +43,14 @@
             android:name=".CastService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- The file with the saved pages, for the app that somebody chooses under "Share". -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
+        </provider>
     </application>
 </manifest>

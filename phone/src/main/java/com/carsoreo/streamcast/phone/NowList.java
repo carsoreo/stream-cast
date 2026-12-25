@@ -99,12 +99,12 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     private final ConnectivityManager.NetworkCallback changes = new ConnectivityManager.NetworkCallback() {
         @Override
         public void onCapabilitiesChanged(Network now, NetworkCapabilities can) {
-            handler.post(NowList.this::networkChanged);
+            handler.post(NowList.this::changedOutside);
         }
 
         @Override
         public void onLost(Network lost) {
-            handler.post(NowList.this::networkChanged);
+            handler.post(NowList.this::changedOutside);
         }
     };
 
@@ -229,6 +229,13 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         show();
     }
 
+    /** The network, or the saved pages. */
+    void changedOutside() {
+        if (!open) return;
+        rounds.nudge();
+        show();
+    }
+
     /** While something is on the TV this comes every second. */
     void onTv(String page) {
         Set<String> looked = looking;
@@ -236,12 +243,6 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         if (Objects.equals(page, onTv) && looking.equals(looked)) return;
         onTv = page;
         if (open) show();
-    }
-
-    private void networkChanged() {
-        if (!open) return;
-        rounds.nudge();
-        show();
     }
 
     private boolean allowed() {

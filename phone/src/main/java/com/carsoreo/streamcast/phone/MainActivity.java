@@ -62,6 +62,7 @@ public final class MainActivity extends Activity {
     private Store store;
     private Connector connector;
     private Options options;
+    private Transfer transfer;
     private WebView web;
     private PageWatch watch;
     private Panel panel;
@@ -234,6 +235,7 @@ public final class MainActivity extends Activity {
                 showMarks();
             }
         });
+        transfer = new Transfer(this, store, panel::added);
         // Opened again from the list of recent apps, the page shared back then is no longer the one to show.
         boolean again = saved != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         if (again || !openShared(getIntent())) {
@@ -304,6 +306,11 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         CastService.notifyAgain();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent answer) {
+        transfer.result(request, result, answer);
     }
 
     @Override
@@ -550,9 +557,13 @@ public final class MainActivity extends Activity {
         String url = web.getUrl();
         PopupMenu menu = new PopupMenu(this, at, Gravity.END);
         if (Urls.isWeb(url)) menu.getMenu().add(0, 1, 0, Ads.allowedOn(url) ? R.string.block_ads : R.string.allow_ads);
+        if (transfer.hasSomething()) menu.getMenu().add(0, 3, 0, R.string.export_pages);
+        menu.getMenu().add(0, 4, 0, R.string.import_pages);
         menu.getMenu().add(0, 2, 0, R.string.report);
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) switchAds();
+            else if (item.getItemId() == 3) transfer.export();
+            else if (item.getItemId() == 4) transfer.open();
             else showReport();
             return true;
         });

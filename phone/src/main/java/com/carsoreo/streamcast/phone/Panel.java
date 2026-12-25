@@ -160,6 +160,13 @@ final class Panel implements LinkScan.Listener {
         show();
     }
 
+    /** Pages have come from a file. */
+    void added() {
+        showNow();
+        now.changedOutside();
+        browser.panelChanged();
+    }
+
     private void showSaved() {
         stop();
         shows = Shows.SAVED;

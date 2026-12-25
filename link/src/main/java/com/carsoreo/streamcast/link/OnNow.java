@@ -158,6 +158,8 @@ public final class OnNow {
     private static final long ENTRIES_MS = 60_000;
     /** Between title and topic of a favourite. */
     private static final String ABOUT = " # ";
+    /** Between a title that says little and its site. */
+    private static final String ON = " @ ";
     private static final int TIME_ZONE_STEP = 15;
     private static final Set<String> CHANNEL_WORDS = Set.of("tv", "channel", "channels", "kanal", "canal", "radio", "news");
 
@@ -270,9 +272,26 @@ public final class OnNow {
         else favourites.removeIf(one -> one.startsWith(entry.key + ABOUT) && (entry.topic.isEmpty() || one.endsWith(ABOUT) || one.endsWith(ABOUT + Title.topicKey(entry.topic))));
     }
 
+    /** What is marked, also when it is not on now. */
+    public Set<String> favourites() {
+        return new LinkedHashSet<>(favourites);
+    }
+
+    /** Those of a file. */
+    public void addFavourites(Collection<String> more) {
+        entries = null;
+        favourites.addAll(more);
+    }
+
     /** By the title. When that says little, only on the same site. */
     private static String key(Way way) {
-        return way.title.key() + (way.title.says() ? "" : " @ " + Urls.host(way.url));
+        return way.title.key() + (way.title.says() ? "" : ON + Urls.host(way.url));
+    }
+
+    /** Whether a favourite names a site of the home network. */
+    static boolean isAtHome(String favourite) {
+        String key = favourite.split(ABOUT, 2)[0];
+        return key.contains(ON) && PrivateAddress.isHome("http://" + key.substring(key.lastIndexOf(ON) + ON.length()) + "/");
     }
 
     /**

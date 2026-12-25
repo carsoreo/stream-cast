@@ -29,7 +29,8 @@ public final class PrivateAddress {
         if (host.isEmpty()) return false;
         InetAddress number = literal(host);
         if (number != null) return number.isAnyLocalAddress() || ok(number);
-        return host.indexOf('.') < 0 || host.matches(".*\\.(local|lan|home|internal|localhost|home\\.arpa|fritz\\.box)\\.?");
+        // A browser reads "192.168.257" and "0xc0.168.1.1" as numbers too.
+        return host.indexOf('.') < 0 || host.matches(".*\\.(local|lan|home|internal|localhost|home\\.arpa|fritz\\.box|\\d+|0x[0-9a-f]*)\\.?");
     }
 
     /** "192.168.0.20", with or without a port, http:// and a slash: made "192.168.0.20:47810". Null when it is not on a home network. */
