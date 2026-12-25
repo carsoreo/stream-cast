@@ -20,6 +20,7 @@ import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -28,7 +29,6 @@ import com.carsoreo.streamcast.link.Found;
 import com.carsoreo.streamcast.link.OnNow;
 import com.carsoreo.streamcast.link.Saved;
 import com.carsoreo.streamcast.link.Stream;
-import com.carsoreo.streamcast.link.Urls;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -76,7 +76,8 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     private final Rounds rounds;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ConnectivityManager network;
-    private final View bar, paused, anyway, topic, page, find;
+    private final View bar, paused, anyway, topic, page;
+    private final ImageButton find;
     private final TextView status, why, empty;
     private final EditText search;
     private final ListView list;
@@ -221,6 +222,8 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
 
     private void openSearch() {
         search.setVisibility(View.VISIBLE);
+        find.setImageResource(R.drawable.ic_close);
+        find.setContentDescription(activity.getString(R.string.close));
         search.requestFocus();
         keyboard(true);
     }
@@ -229,6 +232,8 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         if (search.getVisibility() != View.VISIBLE) return;
         keyboard(false);
         search.setText("");
+        find.setImageResource(R.drawable.ic_search);
+        find.setContentDescription(activity.getString(R.string.search));
         search.setVisibility(View.GONE);
     }
 
@@ -332,25 +337,35 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         if (line.kind != Kind.ENTRY) return true;
         OnNow.Entry entry = line.entry;
         List<CharSequence> what = new ArrayList<>();
-        // With several pages somebody may want to choose.
-        List<OnNow.Way> ways = entry.ways.size() > 1 ? entry.ways : List.of();
-        for (OnNow.Way way : ways) what.add(Urls.host(way.url) + (way.height > 0 ? "  ·  " + activity.getString(R.string.lines, way.height) : "") + "\n" + names(way.pages));
-        what.add(activity.getString(R.string.open_page_only));
         what.add(activity.getString(entry.favourite ? R.string.not_on_top : R.string.keep_on_top));
+        what.add(activity.getString(R.string.open_page_only));
+        // With several pages somebody may want to choose.
+        if (entry.ways.size() > 1) for (OnNow.Way way : entry.ways) what.add(activity.getString(R.string.play_from, wayName(entry, way)));
         new AlertDialog.Builder(activity).setTitle(entry.title).setItems(what.toArray(new CharSequence[0]), (d, at) -> {
-            if (at < ways.size()) {
-                List<OnNow.Way> first = new ArrayList<>(ways);
-                first.add(0, first.remove(at));
-                play(entry, first);
-            } else if (at == ways.size()) {
-                host.open(entry.ways.get(0).url, entry.ways.get(0).from);
-            } else {
+            if (at == 0) {
                 onNow.favourite(entry, !entry.favourite);
                 store.keepOnNow();
                 show();
+            } else if (at == 1) {
+                host.open(entry.ways.get(0).url, entry.ways.get(0).from);
+            } else {
+                List<OnNow.Way> first = new ArrayList<>(entry.ways);
+                first.add(0, first.remove(at - 2));
+                play(entry, first);
             }
         }).show();
         return true;
+    }
+
+    /** The page; numbered when it has several links to the same thing. */
+    private String wayName(OnNow.Entry entry, OnNow.Way way) {
+        String name = names(way.pages);
+        int same = 0, at = 0;
+        for (OnNow.Way one : entry.ways) {
+            if (names(one.pages).equals(name)) same++;
+            if (one == way) at = same;
+        }
+        return name + (same > 1 ? " (" + at + ")" : "") + (way.height > 0 ? "  ·  " + activity.getString(R.string.lines, way.height) : "");
     }
 
     private String names(Set<String> pages) {

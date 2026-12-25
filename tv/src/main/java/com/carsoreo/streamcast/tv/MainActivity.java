@@ -9,12 +9,15 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -37,6 +40,7 @@ import java.util.Locale;
 public final class MainActivity extends Activity implements Reception.Screen, CastPlayer.Screen {
 
     private static final int OVERLAY_MS = 4_000;
+    private static final int FADE_MS = 200;
     private static final int ERROR_MS = 12_000;
     private static final int STEP_MS = 10_000;
     /** Under the screensaver the phone would not find the TV, and finding a stream takes a while. Not needed when the app opens by itself. */
@@ -63,15 +67,19 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
     private long readyAt, calmUntil, noSoundAt;
 
     private View frame, cover, idle, overlay, codePanel, opens, forgetButton;
-    private TextView message, code, forget, opensNow, status, toLive, toChoices;
+    private TextView message, code, forget, address, status, toLive, toChoices;
+    private ImageView opensNow;
     private ProgressBar progress;
     private SubtitleView subtitles;
     private ChoicePanel choices;
 
     private final Runnable hideOverlay = () -> {
+        overlay.animate().cancel();
         overlay.setVisibility(View.GONE);
         update();
     };
+    /** By itself it goes gently; a key takes it away at once. */
+    private final Runnable fadeOverlay = () -> overlay.animate().alpha(0).setDuration(FADE_MS).withEndAction(hideOverlay);
     private final Runnable hideCode = () -> showCode(null);
     private final Runnable hideMessage = this::update;
     private final Runnable hideError = () -> {
@@ -104,6 +112,7 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
         toChoices = findViewById(R.id.to_choices);
         opens = findViewById(R.id.opens);
         opensNow = findViewById(R.id.opens_now);
+        address = findViewById(R.id.tv_address);
         subtitles = findViewById(R.id.subtitles);
         choices = new ChoicePanel(findViewById(R.id.choices), (kind, id) -> cast.choose(kind, id));
         progress = findViewById(R.id.progress);
@@ -314,6 +323,7 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
     private void sure(boolean now) {
         sure = now;
         forget.setText(now ? R.string.forget_sure : R.string.forget);
+        forget.setTextColor(now ? getColorStateList(R.color.error_text) : getColorStateList(R.color.focused_text));
         handler.removeCallbacks(unsure);
         if (now) handler.postDelayed(unsure, SURE_MS);
     }
@@ -340,9 +350,11 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
 
     private void showOverlay() {
         if (choices.visible()) return;
+        overlay.animate().cancel();
+        overlay.setAlpha(1);
         overlay.setVisibility(View.VISIBLE);
-        handler.removeCallbacks(hideOverlay);
-        if (cast.player.getPlayWhenReady()) handler.postDelayed(hideOverlay, OVERLAY_MS);
+        handler.removeCallbacks(fadeOverlay);
+        if (cast.player.getPlayWhenReady()) handler.postDelayed(fadeOverlay, OVERLAY_MS);
         update();
     }
 
@@ -360,11 +372,10 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
         frame.setVisibility(watching ? View.VISIBLE : View.GONE);
         if (!watching) {
             overlay.setVisibility(View.GONE);
-            String address = reception.address();
-            ((TextView) findViewById(R.id.tv_address)).setText(address == null ? getString(R.string.no_network) : getString(R.string.ready) + "  ·  " + address);
+            showAddress(reception.address());
             boolean on = WaitService.on(this);
-            opensNow.setText(on ? R.string.on : R.string.off);
-            opensNow.setTextColor(getColor(on ? R.color.accent_text : R.color.text_quiet));
+            opensNow.setImageResource(on ? R.drawable.switch_on : R.drawable.switch_off);
+            opens.setContentDescription(getString(R.string.opens) + ", " + getString(on ? R.string.on : R.string.off));
             boolean paired = reception.pairing.paired();
             if (!paired && forgetButton.isFocused()) opens.requestFocus();
             forgetButton.setVisibility(paired ? View.VISIBLE : View.GONE);
@@ -399,6 +410,14 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
         toChoices.setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
+    /** Whether a phone can find it has to be seen from across the room. */
+    private void showAddress(String at) {
+        String now = getString(at == null ? R.string.no_network : R.string.ready);
+        SpannableString words = new SpannableString(at == null ? now : now + "  ·  " + at);
+        words.setSpan(new ForegroundColorSpan(getColor(at == null ? R.color.error_text : R.color.accent_text)), 0, now.length(), 0);
+        address.setText(words);
+    }
+
     /** Neither a message nor the subtitles over the title and the time. */
     private void lift() {
         int up = overlay.getVisibility() == View.VISIBLE ? Math.min(0, overlay.getPaddingTop() - overlay.getHeight()) : 0;
@@ -421,6 +440,8 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
         else now = timed ? clock(player.getCurrentPosition()) + " / " + clock(duration) : "";
         if (!player.getPlayWhenReady()) now = getString(R.string.paused) + (now.isEmpty() ? "" : "  ·  " + now);
         status.setText(now);
+        boolean atLive = live && behind < STEP_MS && player.isPlaying();
+        status.setTextColor(getColor(atLive ? R.color.accent_text : R.color.text));
         toLive.setVisibility(live && (behind >= STEP_MS || !player.getPlayWhenReady()) ? View.VISIBLE : View.GONE);
     }
 

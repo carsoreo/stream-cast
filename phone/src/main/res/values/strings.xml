@@ -87,6 +87,7 @@
     <string name="matches">Matches</string>
     <string name="channels">Channels</string>
     <string name="videos">Videos</string>
+    <string name="play_from">Play from %s</string>
     <string name="keep_on_top">Add to favorites</string>
     <string name="not_on_top">Remove from favorites</string>
     <plurals name="pages_done">

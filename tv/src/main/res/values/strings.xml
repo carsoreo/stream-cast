@@ -12,12 +12,12 @@
     <string name="subtitles">Subtitles</string>
     <string name="audio">Audio</string>
     <string name="quality">Quality</string>
-    <string name="to_choices">▲  Options</string>
+    <string name="to_choices">Options</string>
     <string name="loading">Loading</string>
     <string name="paused">Paused</string>
     <string name="live">Live</string>
     <string name="behind">Live −%s</string>
-    <string name="to_live">▼  Live</string>
+    <string name="to_live">Live</string>
     <string name="new_link">New link…</string>
     <string name="again">Trying again…</string>
     <string name="no_sound">No sound: format not supported</string>

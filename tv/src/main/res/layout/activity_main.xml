@@ -38,9 +38,21 @@
         android:gravity="center"
         android:orientation="vertical">
 
+        <ImageView
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginBottom="16dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_cast"
+            android:tint="@color/text_quiet" />
+
         <TextView
             android:id="@+id/tv_name"
             style="@style/Text.Bold"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="2"
+            android:paddingHorizontal="56dp"
             android:textSize="40sp" />
 
         <TextView
@@ -60,10 +72,11 @@
                 android:layout_weight="1"
                 android:text="@string/opens" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/opens_now"
-                style="@style/Text.Bold"
-                android:textColor="@color/accent_text" />
+                android:layout_width="44dp"
+                android:layout_height="24dp"
+                android:importantForAccessibility="no" />
         </LinearLayout>
 
         <LinearLayout
@@ -95,7 +108,7 @@
             style="@style/Text.Bold"
             android:layout_width="match_parent"
             android:ellipsize="end"
-            android:maxLines="1"
+            android:maxLines="2"
             android:textSize="26sp" />
 
         <ProgressBar
@@ -116,12 +129,16 @@
             <TextView
                 android:id="@+id/status"
                 style="@style/Text"
+                android:fontFeatureSettings="tnum"
                 android:layout_width="0dp"
                 android:layout_weight="1" />
 
             <TextView
                 android:id="@+id/to_choices"
                 style="@style/Text"
+                android:drawableStart="@drawable/ic_up"
+                android:drawablePadding="8dp"
+                android:drawableTint="@color/text"
                 android:layout_marginStart="32dp"
                 android:text="@string/to_choices"
                 android:visibility="gone" />
@@ -129,6 +146,9 @@
             <TextView
                 android:id="@+id/to_live"
                 style="@style/Text"
+                android:drawableStart="@drawable/ic_down"
+                android:drawablePadding="8dp"
+                android:drawableTint="@color/accent_text"
                 android:layout_marginStart="32dp"
                 android:textColor="@color/accent_text"
                 android:text="@string/to_live" />
@@ -149,11 +169,10 @@
 
         <TextView
             android:id="@+id/choices_title"
-            style="@style/Text.Quiet"
+            style="@style/Text.Bold"
             android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="8dp"
-            android:textSize="16sp" />
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="12dp" />
 
         <ScrollView
             android:layout_width="match_parent"

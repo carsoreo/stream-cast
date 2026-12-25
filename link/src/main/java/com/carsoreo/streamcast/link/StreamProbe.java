@@ -212,17 +212,27 @@ public final class StreamProbe {
         return start.length > 0 && !text.startsWith("<!doctype") && !text.startsWith("<html") && !text.startsWith("<?xml") && !text.startsWith("{\"");
     }
 
+    /** Asks for no more than that, else a megabyte may be on its way before the connection is closed. A server that does not like this is asked as usual. */
     private byte[] start(String url) throws IOException {
-        try (Fetch.Answer answer = get(url)) {
-            byte[] all = new byte[SOME_BYTES];
-            int n = 0;
-            for (int more; n < all.length && (more = answer.body.read(all, n, all.length - n)) >= 0; ) n += more;
-            return java.util.Arrays.copyOf(all, n);
+        try (Fetch.Answer answer = get(url, "bytes=0-" + (SOME_BYTES - 1))) {
+            return start(answer);
+        } catch (IOException e) {
+            if (!String.valueOf(e.getMessage()).startsWith("status ")) throw e;
+        }
+        try (Fetch.Answer answer = get(url, null)) {
+            return start(answer);
         }
     }
 
+    private static byte[] start(Fetch.Answer answer) throws IOException {
+        byte[] all = new byte[SOME_BYTES];
+        int n = 0;
+        for (int more; n < all.length && (more = answer.body.read(all, n, all.length - n)) >= 0; ) n += more;
+        return java.util.Arrays.copyOf(all, n);
+    }
+
     private Text text(String url) throws IOException {
-        try (Fetch.Answer answer = get(url)) {
+        try (Fetch.Answer answer = get(url, null)) {
             Text text = new Text();
             text.url = answer.url;
             text.text = TvLink.read(answer.body, LARGEST_PLAYLIST);
@@ -230,9 +240,9 @@ public final class StreamProbe {
         }
     }
 
-    private Fetch.Answer get(String url) throws IOException {
+    private Fetch.Answer get(String url, String range) throws IOException {
         if (stopped.getAsBoolean() || System.nanoTime() - since > GIVE_UP_MS * 1_000_000L) throw new IOException("stopped");
-        Fetch.Answer answer = Fetch.get(url, headers, null);
+        Fetch.Answer answer = Fetch.get(url, headers, range);
         if (answer.status != 200 && answer.status != 206) {
             answer.close();
             throw new IOException("status " + answer.status);

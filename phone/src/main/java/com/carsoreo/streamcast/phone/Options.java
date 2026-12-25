@@ -2,6 +2,7 @@ package com.carsoreo.streamcast.phone;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
@@ -43,10 +44,18 @@ final class Options {
         kind = choice.kind;
         CharSequence[] names = new CharSequence[choice.options.size()];
         for (int i = 0; i < names.length; i++) names[i] = choice.options.get(i).name;
-        dialog = new AlertDialog.Builder(activity).setTitle(name(kind)).setNegativeButton(R.string.close, null).setSingleChoiceItems(names, choice.at(), (d, at) -> {
+        boolean further = shown.size() > 1;
+        dialog = new AlertDialog.Builder(activity).setTitle(name(kind)).setNegativeButton(further ? R.string.back : R.string.close, (d, i) -> {
+            if (further) show();
+        }).setSingleChoiceItems(names, choice.at(), (d, at) -> {
             Session session = CastService.session();
             if (session != null) session.choose(choice.kind, choice.options.get(at).id);
             hide();
+        }).setOnKeyListener((d, key, event) -> {
+            // As on the TV: back to where one came from.
+            if (!further || key != KeyEvent.KEYCODE_BACK) return false;
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) show();
+            return true;
         }).show();
     }
 
