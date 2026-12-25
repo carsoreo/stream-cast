@@ -316,6 +316,7 @@ public final class MainActivity extends Activity {
         else buttons.topMargin = gap;
         findViewById(R.id.remote_info).setLayoutParams(info);
         findViewById(R.id.remote_buttons).setLayoutParams(buttons);
+        panel.arrange(wide);
         remote.setPadding(remote.getPaddingLeft(), wide ? gap / 2 : remote.getPaddingLeft(), remote.getPaddingRight(), wide ? gap / 2 : remote.getPaddingLeft());
         showFound();
     }
@@ -521,7 +522,7 @@ public final class MainActivity extends Activity {
         ImageButton list = findViewById(R.id.list), saved = findViewById(R.id.saved);
         list.setColorFilter(getColor(panel.showsStreams() ? R.color.accent_text : R.color.text));
         saved.setColorFilter(getColor(panel.showsSaved() ? R.color.accent_text : R.color.text));
-        saved.setImageResource(store.saved().has(String.valueOf(web.getUrl())) ? R.drawable.ic_star_full : R.drawable.ic_star);
+        saved.setImageResource(store.saved().has(behind != null ? behind : web.getUrl()) ? R.drawable.ic_star_full : R.drawable.ic_star);
     }
 
     private void showMenu(View at) {

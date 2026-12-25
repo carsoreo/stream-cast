@@ -182,6 +182,10 @@ final class Panel implements LinkScan.Listener {
         collect();
     }
 
+    void arrange(boolean wide) {
+        now.arrange(wide);
+    }
+
     /** The button of the phone. */
     void back() {
         if (shows != Shows.NOW || !now.back()) hide();

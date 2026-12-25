@@ -29,6 +29,8 @@ android {
             all {
                 systemProperty 'server.py', rootProject.file('tests/server/server.py').path
                 systemProperty 'sun.net.http.allowRestrictedHeaders', 'true'
+                // A folder: then the tests of the screens draw them.
+                if (System.getProperty('shots') != null) systemProperty 'shots', System.getProperty('shots')
             }
         }
     }

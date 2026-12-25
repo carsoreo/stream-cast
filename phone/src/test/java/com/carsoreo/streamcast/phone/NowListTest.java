@@ -1,0 +1,165 @@
+package com.carsoreo.streamcast.phone;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.os.Looper;
+import android.view.View;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
+import android.webkit.ServiceWorkerWebSettings;
+import android.widget.EditText;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import com.carsoreo.streamcast.link.OnNow;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+/** The list on the screen. On mobile data, so nothing is loaded. With -Dshots=folder it draws what it shows. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, qualifiers = "w411dp-h891dp-xhdpi", shadows = NowListTest.NoServiceWorkers.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class NowListTest {
+
+    @Implements(ServiceWorkerController.class)
+    public static class NoServiceWorkers {
+        @Implementation
+        protected static ServiceWorkerController getInstance() {
+            return new ServiceWorkerController() {
+                @Override
+                public ServiceWorkerWebSettings getServiceWorkerWebSettings() {
+                    return null;
+                }
+
+                @Override
+                public void setServiceWorkerClient(ServiceWorkerClient client) {
+                }
+            };
+        }
+    }
+
+    private static final String A = "https://a.example/", B = "https://b.example/", C = "https://c.example/";
+
+    private ActivityController<MainActivity> controller;
+    private MainActivity activity;
+
+    /** As 1.1 has written it. */
+    @Before
+    public void saved() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("phone", Context.MODE_PRIVATE).edit()
+                .putString("saved", "[{\"url\":\"" + A + "\",\"name\":\"Sports today\",\"worked\":[\"" + A + "1\"]},{\"url\":\"" + B + "\",\"name\":\"Second page\",\"worked\":[]},{\"url\":\"" + C + "\",\"name\":\"Films\"}]")
+                .putString("page", A).commit();
+        OnNow now = new Store(RuntimeEnvironment.getApplication()).onNow();
+        for (OnNow.Way way : now.ways()) now.gone(way.url);
+        long at = System.currentTimeMillis();
+        way(now, A, "Northtown - Southport", "Football", 720, at);
+        way(now, B, "Southport vs Northtown", "", 1080, at - 180_000);
+        way(now, B, "Eastfield vs Westbrook", "LIVE FOOTBALL", 0, at - 60_000);
+        way(now, A, "Lake Bears - River Wolves", "Ice Hockey", 720, at - 8_000_000);
+        way(now, A, "Channel 5", "", 360, at);
+        way(now, C, "The Long Clip", "Films", 1080, at - 240_000);
+    }
+
+    private static void way(OnNow now, String page, String name, String topic, int height, long seen) {
+        now.plays(new OnNow.Way(page + name.hashCode(), page, name, topic, !topic.equals("Films"), height, 0, seen, Set.of(page)));
+    }
+
+    private void start() {
+        controller = Robolectric.buildActivity(MainActivity.class).setup();
+        activity = controller.get();
+        settle();
+    }
+
+    private static void settle() {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+    }
+
+    private List<String> lines() {
+        ListView list = activity.findViewById(R.id.now_list);
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < list.getAdapter().getCount(); i++) {
+            View row = list.getAdapter().getView(i, null, list);
+            TextView below = row.findViewById(R.id.row_below);
+            lines.add(row instanceof TextView ? "[" + ((TextView) row).getText() + "]" : ((TextView) row.findViewById(R.id.row_name)).getText() + " | " + below.getText());
+        }
+        return lines;
+    }
+
+    private void draw(String name) throws IOException {
+        String folder = System.getProperty("shots");
+        if (folder == null) return;
+        settle();
+        View all = activity.getWindow().getDecorView();
+        Bitmap picture = Bitmap.createBitmap(all.getWidth(), all.getHeight(), Bitmap.Config.ARGB_8888);
+        all.draw(new Canvas(picture));
+        try (FileOutputStream out = new FileOutputStream(new File(folder, name + ".png"))) {
+            picture.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+
+    @Test
+    public void whatIsKnownIsThereAtOnce() throws IOException {
+        start();
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.now_list).getVisibility());
+        assertEquals("[[Films], The Long Clip | Video  ·  1080p  ·  4 min  ·  Films, [Football], Eastfield vs Westbrook | Live  ·  1 min  ·  Second page, "
+                + "Northtown - Southport | Live  ·  1080p  ·  now  ·  Sports today, Second page, [Ice Hockey], Lake Bears - River Wolves | Live  ·  720p  ·  2 h  ·  Sports today, "
+                + "[Channels], Channel 5 | Live  ·  360p  ·  now  ·  Sports today]", lines().toString());
+        assertEquals("5 streams", ((TextView) activity.findViewById(R.id.now_status)).getText().toString());
+        draw("portrait");
+        activity.findViewById(R.id.now_page).performClick();
+        assertEquals("[Sports today]", lines().get(0));
+        assertTrue(lines().toString(), lines().contains("Northtown - Southport | Live  ·  1080p  ·  now  ·  Second page"));
+        draw("by-page");
+        activity.findViewById(R.id.now_topic).performClick();
+        activity.findViewById(R.id.now_find).performClick();
+        ((EditText) activity.findViewById(R.id.now_search)).setText("south");
+        assertEquals(2, lines().size());
+        draw("search");
+        activity.onBackPressed();
+        assertEquals("only the search is over", 9, lines().size());
+        activity.findViewById(R.id.tab_saved).performClick();
+        assertEquals(3, ((ListView) activity.findViewById(R.id.panel_list)).getAdapter().getCount());
+        draw("saved");
+        activity.findViewById(R.id.tab_now).performClick();
+        assertEquals(9, lines().size());
+        activity.onBackPressed();
+        assertEquals(View.GONE, activity.findViewById(R.id.panel).getVisibility());
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    public void sideways() throws IOException {
+        start();
+        draw("landscape");
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi", fontScale = 1.8f)
+    public void largeText() throws IOException {
+        start();
+        draw("large");
+    }
+}

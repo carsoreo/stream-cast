@@ -20,6 +20,7 @@ import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -177,6 +178,16 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
             store.keepOnNow();
         }
         rounds.run(now);
+    }
+
+    /** Sideways there is little height: the bar goes next to the tabs. */
+    void arrange(boolean wide) {
+        ViewGroup tabs = activity.findViewById(R.id.tabs), panel = activity.findViewById(R.id.panel), now = (ViewGroup) bar.getParent();
+        if ((now == tabs) == wide) return;
+        now.removeView(bar);
+        activity.findViewById(R.id.tabs_gap).setVisibility(wide ? View.GONE : View.VISIBLE);
+        if (wide) tabs.addView(bar, tabs.indexOfChild(find), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        else panel.addView(bar, panel.indexOfChild(search) + 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     /** @return whether there was a search to leave */
@@ -445,6 +456,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
             name.setTextColor(activity.getColor(entry ? R.color.text : R.color.text_quiet));
             below.setText(looking ? activity.getString(R.string.checking) : on ? activity.getString(R.string.channel) : entry ? below(line) : "");
             below.setTextColor(activity.getColor(looking || on ? R.color.accent_text : R.color.text_quiet));
+            below.setMaxLines(2);
             below.setVisibility(below.length() == 0 ? View.GONE : View.VISIBLE);
             play.setVisibility(entry ? View.VISIBLE : View.GONE);
             // Not looked at since the app was open the last time.
