@@ -87,6 +87,13 @@ class Rules(unittest.TestCase):
         for path in re.findall(r'URI="([^"]+)"', video):
             self.assertIsNotNone(self.site.answer("choice", path), path)
 
+    def test_many_sites_with_the_same_things(self):
+        for number in range(1, server.SITES + 1):
+            title, body = server.site_page(number)
+            links = re.findall(r'href="/play/\d+/([\w-]+)/', body)
+            self.assertEqual(len(links), 0 if number % 10 == 0 else 13 if number % 3 == 2 else 8, title)
+            self.assertLessEqual(set(links), set(server.MODES))
+
     def test_no_way_out_of_the_folder(self):
         for path in ("360/../aes.bin", "../server.py", "360/..\\aes.bin", "aes.bin", "360/"):
             self.assertIsNone(self.site.answer("live", path), path)

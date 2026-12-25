@@ -246,6 +246,44 @@ WAY = {
 }
 
 
+# Many sites with the same things to watch, each in words of its own, for the list of all saved pages.
+MATCHES = [("Football", "Northtown", "Southport", "19:00", "live"), ("Football", "Eastfield", "Westbrook", "20:30", "live"), ("Football", "Upperham", "Lowerby", "21:00", "gone"),
+           ("Women's Football", "Northtown", "Southport", "19:00", "live"), ("Ice Hockey", "Lake Bears", "River Wolves", "20:00", "aes"), ("Basketball", "Northtown", "Southport", "20:00", "live")]
+FILMS = [("The Long Clip", "vod"), ("Clock with Colours", "file"), ("The Lost Clip", "gone")]
+SITES = 40
+
+
+def site_links(number):
+    """(heading, words around the link, words of the link, mode, title) for what one site has: five of the matches, two films and a channel of its own."""
+    links = []
+    for i in range(5):
+        topic, home, away, at, mode = MATCHES[(number + i) % len(MATCHES)]
+        style = number % 3
+        if style == 0:
+            links.append((topic, f"{at} {home} - {away}", "Watch", mode, f"{home} - {away}"))
+        elif style == 1:
+            links.append(("LIVE " + topic.upper(), "", f"{home} vs {away} Live Stream HD", mode, f"Watch {home} vs {away} live"))
+        else:
+            hour = (int(at[:2]) + 18) % 24          # in another time zone
+            links += [(topic, f"{hour}:{at[3:]} {away} @ {home}", f"Link {n}", m, f"{away} @ {home}") for n, m in ((1, "live" if number % 2 else "gone"), (2, mode))]
+    links += [("Films", "", name, mode, name) for name, mode in (FILMS[number % 3], FILMS[(number + 1) % 3])]
+    links.append(("Channels", "", f"Channel {number}", "choice-live", f"Channel {number}"))
+    return links
+
+
+def site_page(number):
+    if number % 10 == 0:          # nothing to be found by itself
+        return "Are you human?", '<form action="/human"><label><input type="checkbox"> I am human</label><button>Go on</button></form>'
+    body, before = "", None
+    for heading, around, words, mode, title in site_links(number):
+        if heading != before:
+            body += f"<h3>{html.escape(heading)}</h3>"
+        before = heading
+        link = f'<a href="/play/{number}/{mode}/{urllib.parse.quote(title + " " + words, safe="")}">{html.escape(words)}</a>'
+        body += f"<table><tr><td>{html.escape(around)}</td><td>{link}</td></tr></table>" if around else link
+    return f"Test site {number}", '<nav><a href="/sites">All sites</a><a href="/login">Login</a></nav>' + body + '<footer><a href="/privacy">Privacy</a></footer>'
+
+
 PLAY = '<video id="v" controls muted autoplay playsinline></video><p id="s"></p><script src="/player.js"></script><script>play({mode!r}, {link!r})</script>'
 BUTTON = '<div id="p" class="{name}" style="width:100%;max-width:640px;height:200px;background:#222;border-radius:12px;display:flex;align-items:center;justify-content:center;cursor:pointer">&#9654;</div>'
 
@@ -275,11 +313,16 @@ class Pages(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         mode = path[len("/watch/"):] if path.startswith("/watch/") else None
         if path == "/":
-            body = "".join(f'<a href="/watch/{m}">{html.escape(t)}</a>' for m, t in MODES.items()) + '<a href="/popups">Pop-ups</a><a href="/hub">Hub</a><a href="/ways">Ways to a player</a>'
+            body = "".join(f'<a href="/watch/{m}">{html.escape(t)}</a>' for m, t in MODES.items()) + '<a href="/popups">Pop-ups</a><a href="/hub">Hub</a><a href="/ways">Ways to a player</a><a href="/sites">Many sites</a>'
             self.reply(200, "text/html", PAGE.format(title="Test streams", body=body))
         elif path == "/ways":
             body = "".join(f'<a href="/way/{n}">{html.escape(t)}</a>' for n, (t, _) in WAYS.items()) + '<a href="/watch/live?tab" target="_blank">Opens in a new tab</a>'
             self.reply(200, "text/html", PAGE.format(title="Ways to a player", body=body))
+        elif path == "/sites":
+            self.reply(200, "text/html", PAGE.format(title="Many sites", body="".join(f'<a href="/site/{n}">Test site {n}</a>' for n in range(1, SITES + 1))))
+        elif path.startswith("/site/") and path[len("/site/"):].isdigit():
+            title, body = site_page(int(path[len("/site/"):]))
+            self.reply(200, "text/html", PAGE.format(title=title, body=body))
         elif path == "/worker.js":
             self.reply(200, "text/javascript", "onmessage=function(e){fetch(e.data,{credentials:'include'}).then(r=>r.text()).then(t=>postMessage(t.length))}")
         elif path == "/go":
@@ -300,17 +343,22 @@ class Pages(http.server.BaseHTTPRequestHandler):
         elif path == "/popups":
             self.reply(200, "text/html", PAGE.format(title="Pop-ups", body="""<a href="/" target="_blank">Link to a new tab</a><a href="https://www.popads.net/win" target="_blank">Advertising in a new tab</a><a href="https://0.07c225f3.online/win" target="_blank">Advertising from the long list</a>
                 <a href="#" onclick="window.open('/?popup');return false">Window by a tap</a><script>setTimeout(function(){window.open('/?by-itself')},1000)</script>"""))
+        elif path.startswith("/play/") and len(path.split("/")) == 5 and path.split("/")[3] in MODES:
+            self.player(PLAY, path.split("/")[3], html.escape(urllib.parse.unquote(path.split("/")[4])))
         elif mode in MODES or path[len("/way/"):] in WAYS and path.startswith("/way/"):
             name = path[len("/way/"):]
             title, mode = (MODES[mode], mode) if mode else WAYS[name]
-            cookies = dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p)
-            cookie = self.site.visit(cookies.get("seat"), self.headers.get("User-Agent"), self.client_address[0])
-            host = self.headers.get("Host", "localhost").rsplit(":", 1)[0]
-            link = f"http://{host}:{self.stream_port}{self.site.link(cookie, mode)}"
-            body = PLAY.format(mode=mode, link=link) if path.startswith("/watch/") else way(name, link, mode)
-            self.reply(200, "text/html", PAGE.format(title=title, body=body), {"Set-Cookie": f"seat={cookie}; Path=/; HttpOnly"})
+            self.player(PLAY if path.startswith("/watch/") else name, mode, title)
         else:
             self.reply(404, "text/plain", "")
+
+    def player(self, how, mode, title):
+        cookies = dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p)
+        cookie = self.site.visit(cookies.get("seat"), self.headers.get("User-Agent"), self.client_address[0])
+        host = self.headers.get("Host", "localhost").rsplit(":", 1)[0]
+        link = f"http://{host}:{self.stream_port}{self.site.link(cookie, mode)}"
+        body = PLAY.format(mode=mode, link=link) if how == PLAY else way(how, link, mode)
+        self.reply(200, "text/html", PAGE.format(title=title, body=body), {"Set-Cookie": f"seat={cookie}; Path=/; HttpOnly"})
 
     def reply(self, status, kind, body, headers={}):
         body = body.encode() if isinstance(body, str) else body
