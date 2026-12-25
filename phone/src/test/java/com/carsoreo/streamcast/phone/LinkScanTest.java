@@ -38,7 +38,7 @@ public class LinkScanTest implements LinkScan.Listener {
         cameFrom.put(name, from.substring(SITE.length()));
         pages++;
         return () -> open.remove(name);
-    }, this);
+    }, this, 4, 150);
 
     @Override
     public void changed() {
@@ -243,7 +243,7 @@ public class LinkScanTest implements LinkScan.Listener {
             order.add(url.substring(SITE.length()));
             going.put(url.substring(SITE.length()), done);
             return () -> { };
-        }, this);
+        }, this, 4, 150);
         again.add(numbers(80));
         assertEquals("also one that is far down", "[6, 80, 1, 2]", order.toString());
         going.get("80").done(null, null, false, links("80b", "80a"));

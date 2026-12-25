@@ -216,6 +216,15 @@ public final class Found {
         return items.containsKey(url) || items.containsKey(key(url));
     }
 
+    /** This one alone, with what it needs: without the hundreds of other requests of its page. */
+    public synchronized Found only(Item item) {
+        Found one = new Found(app);
+        one.title = title;
+        one.hosts.putAll(hosts);
+        one.items.put(item.url, item);
+        return one;
+    }
+
     public synchronized Stream stream(Item item, String id, String title) {
         Map<String, Map<String, String>> copy = new TreeMap<>();
         for (Map.Entry<String, Map<String, String>> host : hosts.entrySet()) copy.put(host.getKey(), new TreeMap<>(host.getValue()));

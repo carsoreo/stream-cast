@@ -140,6 +140,110 @@
             android:visibility="gone">
 
             <LinearLayout
+                android:id="@+id/tabs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingEnd="4dp">
+
+                <TextView
+                    android:id="@+id/tab_now"
+                    style="@style/Tab"
+                    android:text="@string/on_now" />
+
+                <TextView
+                    android:id="@+id/tab_saved"
+                    style="@style/Tab"
+                    android:text="@string/saved" />
+
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <ImageButton
+                    android:id="@+id/now_find"
+                    style="@style/Icon"
+                    android:contentDescription="@string/search"
+                    android:src="@drawable/ic_search" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/now_search"
+                style="@style/Text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="12dp"
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/field"
+                android:hint="@string/search"
+                android:imeOptions="actionSearch|flagNoExtractUi|flagNoFullscreen"
+                android:importantForAutofill="no"
+                android:inputType="text|textNoSuggestions"
+                android:maxLength="60"
+                android:minHeight="48dp"
+                android:paddingHorizontal="16dp"
+                android:textColorHint="@color/text_quiet"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/now_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="8dp">
+
+                <TextView
+                    android:id="@+id/now_status"
+                    style="@style/Text.Quiet"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:accessibilityLiveRegion="none"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/now_topic"
+                    style="@style/Chip"
+                    android:text="@string/by_topic" />
+
+                <TextView
+                    android:id="@+id/now_page"
+                    style="@style/Chip"
+                    android:text="@string/by_page" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/now_paused"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="12dp"
+                android:layout_marginVertical="4dp"
+                android:background="@drawable/panel"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="20dp"
+                android:paddingEnd="8dp"
+                android:paddingVertical="8dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/now_paused_why"
+                    style="@style/Text.Quiet"
+                    android:layout_width="0dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/now_anyway"
+                    style="@style/Button"
+                    android:text="@string/check" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/panel_head"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
@@ -188,6 +292,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:divider="@null" />
+
+                <ListView
+                    android:id="@+id/now_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:divider="@null"
+                    android:paddingBottom="8dp"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/panel_empty"

@@ -23,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** Over the page: the streams behind its links, or the pages somebody has saved. */
+/** Over the page: the streams behind its links, the pages somebody has saved, or what plays on all of those. */
 final class Panel implements LinkScan.Listener {
 
     interface Browser {
@@ -36,11 +36,13 @@ final class Panel implements LinkScan.Listener {
 
         void play(Found among, Found.Item item, String title, String page, String from);
 
+        void play(Tries tries);
+
         /** It is there now, or gone. */
         void panelChanged();
     }
 
-    private enum Shows { NOTHING, SAVED, STREAMS }
+    private enum Shows { NOTHING, NOW, SAVED, STREAMS }
 
     private enum Kind { STREAM, UNKNOWN, HOW_MANY_WITHOUT, WITHOUT }
 
@@ -63,7 +65,9 @@ final class Panel implements LinkScan.Listener {
     private final Browser browser;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final String script;
-    private final View view, save;
+    private final View view, save, tabs, head, tabNow, tabSaved;
+    private final ListView list;
+    private final NowList now;
     private final TextView title, status, empty;
     private final Rows adapter = new Rows();
     private Shows shows = Shows.NOTHING;
@@ -91,7 +95,24 @@ final class Panel implements LinkScan.Listener {
         title = activity.findViewById(R.id.panel_title);
         status = activity.findViewById(R.id.panel_status);
         empty = activity.findViewById(R.id.panel_empty);
-        ListView list = activity.findViewById(R.id.panel_list);
+        tabs = activity.findViewById(R.id.tabs);
+        head = activity.findViewById(R.id.panel_head);
+        tabNow = activity.findViewById(R.id.tab_now);
+        tabSaved = activity.findViewById(R.id.tab_saved);
+        tabNow.setOnClickListener(v -> showNow());
+        tabSaved.setOnClickListener(v -> showSaved());
+        now = new NowList(activity, store, new NowList.Host() {
+            @Override
+            public void play(Tries tries) {
+                browser.play(tries);
+            }
+
+            @Override
+            public void open(String url, String from) {
+                openPage(url, from);
+            }
+        });
+        list = activity.findViewById(R.id.panel_list);
         list.setAdapter(adapter);
         list.setOnItemClickListener((l, v, at, id) -> tapped(at));
         list.setOnItemLongClickListener((l, v, at, id) -> held(at));
@@ -103,13 +124,19 @@ final class Panel implements LinkScan.Listener {
     }
 
     void onTv(String page) {
+        now.onTv(page);
         if (Objects.equals(page, onTv)) return;
         onTv = page;
         if (shows == Shows.STREAMS) show();
     }
 
+    /** The saved pages, or what plays on them. */
     boolean showsSaved() {
-        return shows == Shows.SAVED;
+        return shows == Shows.SAVED || shows == Shows.NOW;
+    }
+
+    boolean showsNow() {
+        return shows == Shows.NOW;
     }
 
     boolean showsStreams() {
@@ -122,11 +149,18 @@ final class Panel implements LinkScan.Listener {
 
     /** The button in the bar: there, or away again. */
     void toggleSaved() {
-        if (shows == Shows.SAVED) hide();
-        else showSaved();
+        if (showsSaved()) hide();
+        else if (canSave() || store.saved().pages.isEmpty()) showSaved();
+        else showNow();
     }
 
-    void showSaved() {
+    void showNow() {
+        stop();
+        shows = Shows.NOW;
+        show();
+    }
+
+    private void showSaved() {
         stop();
         shows = Shows.SAVED;
         show();
@@ -148,6 +182,11 @@ final class Panel implements LinkScan.Listener {
         collect();
     }
 
+    /** The button of the phone. */
+    void back() {
+        if (shows != Shows.NOW || !now.back()) hide();
+    }
+
     void hide() {
         if (!visible()) return;
         stop();
@@ -163,7 +202,10 @@ final class Panel implements LinkScan.Listener {
     /** The app is no longer on the screen, or back. */
     void away(boolean now) {
         away = now;
-        if (now) stop();
+        if (now) {
+            stop();
+            this.now.open(false);
+        } else if (shows == Shows.NOW) this.now.open(true);
         else if (shows == Shows.STREAMS && !coming) {
             if (scan != null) scan.resume();
             collect();
@@ -171,7 +213,7 @@ final class Panel implements LinkScan.Listener {
     }
 
     /** Opens a page and shows what is behind its links. */
-    private void openStreams(String url) {
+    void openStreams(String url) {
         stop();
         scan = null;
         allShown = false;
@@ -183,7 +225,8 @@ final class Panel implements LinkScan.Listener {
 
     /** @return whether it is this panel that loads anew */
     boolean reload() {
-        if (shows != Shows.STREAMS) return false;
+        if (shows == Shows.NOW) now.reload();
+        if (shows != Shows.STREAMS) return shows == Shows.NOW;
         String url = scan != null ? scan.page : browser.web().getUrl();
         if (url != null) openStreams(url);
         return true;
@@ -324,15 +367,24 @@ final class Panel implements LinkScan.Listener {
         return lines;
     }
 
+    private boolean canSave() {
+        String url = browser.web().getUrl();
+        return Urls.isWeb(url) && !store.saved().has(url);
+    }
+
     private void show() {
         lines = shows == Shows.STREAMS && scan != null ? lines() : List.of();
         view.setVisibility(visible() ? View.VISIBLE : View.GONE);
+        tabs.setVisibility(showsSaved() ? View.VISIBLE : View.GONE);
+        tabNow.setSelected(shows == Shows.NOW);
+        tabSaved.setSelected(shows == Shows.SAVED);
+        head.setVisibility(shows == Shows.STREAMS || shows == Shows.SAVED && canSave() ? View.VISIBLE : View.GONE);
+        title.setVisibility(shows == Shows.STREAMS ? View.VISIBLE : View.GONE);
+        list.setVisibility(shows == Shows.NOW ? View.GONE : View.VISIBLE);
+        now.open(shows == Shows.NOW && !away);
         if (shows == Shows.SAVED) {
-            String url = browser.web().getUrl();
-            boolean canSave = Urls.isWeb(url) && !store.saved().has(url);
-            title.setText(R.string.saved);
-            status.setText(canSave ? browser.title() : "");
-            save.setVisibility(canSave ? View.VISIBLE : View.GONE);
+            status.setText(canSave() ? browser.title() : "");
+            save.setVisibility(canSave() ? View.VISIBLE : View.GONE);
             empty.setText(R.string.nothing_saved);
             empty.setVisibility(store.saved().pages.isEmpty() ? View.VISIBLE : View.GONE);
         } else if (shows == Shows.STREAMS) {

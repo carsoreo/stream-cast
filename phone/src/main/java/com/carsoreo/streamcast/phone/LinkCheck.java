@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -49,6 +50,8 @@ final class LinkCheck {
     /** After the page is there: when it has no player by then, but links, nobody waits for a stream. */
     private static final int PLAYER_MS = 2_500;
     private static final int ENOUGH_LINKS = 3;
+    /** A saved page may bring its links bit by bit: it is looked at until there are no more than so long before. */
+    private static final int MORE_LINKS_MS = 2_000;
     /** The page's script may hang. */
     private static final int ANSWER_MS = 1_500;
     /** After the first playlist: a list of qualities, or the site's refusal, may follow. */
@@ -74,6 +77,8 @@ final class LinkCheck {
     private final Runnable noPlayer = this::noPlayer;
     private final String url;
     private final String script;
+    private final boolean saved;
+    private int linksBefore;
     private boolean settling;
     /** The page has loaded. */
     private boolean there;
@@ -81,12 +86,13 @@ final class LinkCheck {
     private boolean closed;
     private volatile boolean finished;
 
-    /** @param from the page with the link: some sites only let in who comes from there */
+    /** @param from the page with the link: some sites only let in who comes from there. Null for a saved page, which nobody has linked. */
     LinkCheck(Context context, String url, String from, Done done) {
         this.done = done;
         this.url = url;
+        saved = from == null;
         script = PageWatch.asset(context, "links.js");
-        boolean atHome = PrivateAddress.isHome(from);
+        boolean atHome = PrivateAddress.isHome(saved ? url : from);
         web = HiddenPage.create(context);
         web.getSettings().setBlockNetworkImage(true);
         watch = new PageWatch(web) {
@@ -152,7 +158,7 @@ final class LinkCheck {
         HiddenPage.startVideos(web, false);
         PageWatch.checks++;
         handler.postDelayed(this::end, GIVE_UP_MS);
-        web.loadUrl(url, Map.of("Referer", from));
+        web.loadUrl(url, saved ? Map.of() : Map.of("Referer", from));
     }
 
     /** One of these pages is open, or was a moment ago: when the browser's process crashes, it may be that one's fault. */
@@ -178,7 +184,11 @@ final class LinkCheck {
 
     private void noPlayer() {
         if (watch.found.all().isEmpty()) links(links -> {
-            if (!links.player && links.links.size() >= ENOUGH_LINKS && watch.found.all().isEmpty()) leave(List.of(), links);
+            if (links.player || links.links.size() < ENOUGH_LINKS || !watch.found.all().isEmpty()) return;
+            boolean more = saved && links.links.size() > linksBefore;
+            linksBefore = links.links.size();
+            if (more) handler.postDelayed(noPlayer, MORE_LINKS_MS);
+            else leave(List.of(), links);
         });
     }
 
@@ -216,19 +226,41 @@ final class LinkCheck {
             return;
         }
         done.trying();
+        if (links != null) among.title = links.title;
         List<Stream> ready = new ArrayList<>();
         for (Found.Item item : streams) ready.add(among.stream(item, "probe", ""));
         String page = links != null ? links.page : url;
         tries.execute(() -> {
             int plays = -1;
             for (int i = 0; i < ready.size() && plays < 0 && !finished; i++) {
-                String problem = StreamProbe.problem(ready.get(i), page, () -> finished);
-                if (problem == null) plays = i;
-                if (!finished) Report.say("list: " + Report.place(page) + " " + ready.get(i).kind + " " + Report.stream(ready.get(i).url) + ": " + (problem == null ? "plays" : problem));
+                StreamProbe.Facts facts = StreamProbe.look(ready.get(i), page, () -> finished);
+                streams.get(i).facts = facts;
+                if (facts.problem == null) plays = i;
+                if (!finished) Report.say("list: " + Report.place(page) + " " + ready.get(i).kind + " " + Report.stream(ready.get(i).url) + ": " + (facts.problem == null ? "plays" : facts.problem));
             }
             Found.Item item = plays < 0 ? null : streams.get(plays);
-            handler.post(() -> finish(among, item, false, further));
+            handler.post(() -> finish(item == null ? null : among.only(item), item, false, further));
         });
+    }
+
+    /**
+     * Whether a stream that was found some time ago still plays, without its page. When it does not, its link may only have run out.
+     *
+     * @return what stops it
+     */
+    static Runnable again(Found among, Found.Item item, String page, Consumer<Boolean> plays) {
+        AtomicBoolean stopped = new AtomicBoolean();
+        Handler handler = new Handler(Looper.getMainLooper());
+        Stream stream = among.stream(item, "probe", "");
+        tries.execute(() -> {
+            StreamProbe.Facts facts = StreamProbe.look(stream, page, stopped::get);
+            handler.post(() -> {
+                if (stopped.get()) return;
+                if (facts.problem == null) item.facts = facts;
+                plays.accept(facts.problem == null);
+            });
+        });
+        return () -> stopped.set(true);
     }
 
     void cancel() {

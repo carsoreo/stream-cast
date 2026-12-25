@@ -1,0 +1,511 @@
+package com.carsoreo.streamcast.phone;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.TrafficStats;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import com.carsoreo.streamcast.link.Found;
+import com.carsoreo.streamcast.link.OnNow;
+import com.carsoreo.streamcast.link.Saved;
+import com.carsoreo.streamcast.link.Stream;
+import com.carsoreo.streamcast.link.Urls;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+
+/** What plays on all saved pages, in one list. */
+final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
+
+    interface Host {
+        void play(Tries tries);
+
+        void open(String url, String from);
+    }
+
+    private enum Kind { GROUP, ENTRY, HOW_MANY_WITHOUT, WITHOUT }
+
+    private static final class Line {
+        final Kind kind;
+        /** The same for as long as it is there: then the list stays where it is when others come and go above. */
+        final String id;
+        OnNow.Group group;
+        OnNow.Entry entry;
+        Saved.Page page;
+        int number;
+
+        Line(Kind kind, String id) {
+            this.kind = kind;
+            this.id = kind + id;
+        }
+    }
+
+    /** News is collected for so long. */
+    private static final int SHOW_MS = 700;
+    private static final int KEEP_MS = 10_000;
+
+    private final Activity activity;
+    private final Store store;
+    private final OnNow onNow;
+    private final Host host;
+    private final Rounds rounds;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ConnectivityManager network;
+    private final View bar, paused, anyway, topic, page, find;
+    private final TextView status, why, empty;
+    private final EditText search;
+    private final ListView list;
+    private final Rows rows = new Rows();
+    private final Map<String, Long> ids = new HashMap<>();
+    private final Runnable show = this::show;
+    private List<Line> lines = List.of();
+    private boolean open, allShown, touched, soon;
+    /** Somebody wants it on mobile data too, until the network is another. */
+    private boolean allowed;
+    private long keptAt;
+    /** The page whose stream the TV shows, or null. */
+    private String onTv;
+
+    private final ConnectivityManager.NetworkCallback changes = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onCapabilitiesChanged(Network now, NetworkCapabilities can) {
+            handler.post(NowList.this::networkChanged);
+        }
+
+        @Override
+        public void onLost(Network lost) {
+            handler.post(NowList.this::networkChanged);
+        }
+    };
+
+    @SuppressLint("ClickableViewAccessibility")          // it only looks on: the list does with a touch what it always does
+    NowList(Activity activity, Store store, Host host) {
+        this.activity = activity;
+        this.store = store;
+        this.host = host;
+        onNow = store.onNow();
+        rounds = new Rounds(store, onNow, this, this, this::changed);
+        network = activity.getSystemService(ConnectivityManager.class);
+        bar = activity.findViewById(R.id.now_bar);
+        status = activity.findViewById(R.id.now_status);
+        topic = activity.findViewById(R.id.now_topic);
+        page = activity.findViewById(R.id.now_page);
+        paused = activity.findViewById(R.id.now_paused);
+        why = activity.findViewById(R.id.now_paused_why);
+        anyway = activity.findViewById(R.id.now_anyway);
+        find = activity.findViewById(R.id.now_find);
+        search = activity.findViewById(R.id.now_search);
+        empty = activity.findViewById(R.id.panel_empty);
+        list = activity.findViewById(R.id.now_list);
+        list.setAdapter(rows);
+        list.setOnItemClickListener((l, v, at, id) -> tapped(lines.get(at)));
+        list.setOnItemLongClickListener((l, v, at, id) -> held(lines.get(at)));
+        // Nothing moves away under a finger.
+        list.setOnTouchListener((v, event) -> {
+            touched = event.getActionMasked() != MotionEvent.ACTION_UP && event.getActionMasked() != MotionEvent.ACTION_CANCEL;
+            if (!touched) changed();
+            return false;
+        });
+        topic.setOnClickListener(v -> group(false));
+        page.setOnClickListener(v -> group(true));
+        anyway.setOnClickListener(v -> {
+            allowed = true;
+            rounds.nudge();
+            show();
+        });
+        find.setOnClickListener(v -> {
+            if (search.getVisibility() == View.VISIBLE) closeSearch();
+            else openSearch();
+        });
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                if (open) show();
+            }
+        });
+        search.setOnEditorActionListener((v, action, event) -> {
+            keyboard(false);
+            return true;
+        });
+    }
+
+    // From the panel
+
+    void open(boolean now) {
+        if (open == now) return;
+        open = now;
+        for (View view : new View[]{bar, list, find}) view.setVisibility(now ? View.VISIBLE : View.GONE);
+        if (now) {
+            network.registerDefaultNetworkCallback(changes);
+            show();
+        } else {
+            network.unregisterNetworkCallback(changes);
+            handler.removeCallbacksAndMessages(null);
+            closeSearch();
+            paused.setVisibility(View.GONE);
+            store.keepOnNow();
+        }
+        rounds.run(now);
+    }
+
+    /** @return whether there was a search to leave */
+    boolean back() {
+        if (search.getVisibility() != View.VISIBLE) return false;
+        closeSearch();
+        return true;
+    }
+
+    void reload() {
+        rounds.anew();
+        show();
+    }
+
+    void onTv(String page) {
+        onTv = page;
+        if (open) show();
+    }
+
+    private void networkChanged() {
+        if (!open) return;
+        if (!network.isActiveNetworkMetered()) allowed = false;
+        rounds.nudge();
+        show();
+    }
+
+    // The search
+
+    private void openSearch() {
+        search.setVisibility(View.VISIBLE);
+        search.requestFocus();
+        keyboard(true);
+    }
+
+    private void closeSearch() {
+        if (search.getVisibility() != View.VISIBLE) return;
+        keyboard(false);
+        search.setText("");
+        search.setVisibility(View.GONE);
+    }
+
+    private void keyboard(boolean there) {
+        InputMethodManager keyboard = activity.getSystemService(InputMethodManager.class);
+        if (there) search.post(() -> keyboard.showSoftInput(search, 0));
+        else keyboard.hideSoftInputFromWindow(search.getWindowToken(), 0);
+    }
+
+    // The list
+
+    private void group(boolean byPage) {
+        store.byPage(byPage);
+        show();
+        list.setSelection(0);
+    }
+
+    private void changed() {
+        if (!open || touched || soon) return;
+        soon = true;
+        handler.postDelayed(show, SHOW_MS);
+    }
+
+    private void show() {
+        handler.removeCallbacks(show);
+        soon = false;
+        if (!open || touched) return;
+        Saved saved = store.saved();
+        boolean byPage = store.byPage(), searching = search.length() > 0;
+        lines = lines(saved, byPage, searching);
+        rows.notifyDataSetChanged();
+        topic.setSelected(!byPage);
+        page.setSelected(byPage);
+        Set<String> entries = new LinkedHashSet<>();
+        for (Line line : lines) if (line.kind == Kind.ENTRY) entries.add(line.entry.id);
+        String words = activity.getResources().getQuantityString(R.plurals.streams, entries.size(), entries.size());
+        boolean may = mayLoad();
+        if (rounds.busy() && may) words += "  ·  " + activity.getString(R.string.pages_done, rounds.done(), saved.pages.size());
+        status.setText(words);
+        boolean none = network.getActiveNetwork() == null;
+        paused.setVisibility(none || network.isActiveNetworkMetered() && !allowed ? View.VISIBLE : View.GONE);
+        why.setText(none ? R.string.no_network : R.string.mobile_data);
+        anyway.setVisibility(none ? View.GONE : View.VISIBLE);
+        empty.setText(saved.pages.isEmpty() ? R.string.nothing_saved : searching ? R.string.not_found : rounds.busy() && may ? R.string.checking : R.string.nothing_on);
+        empty.setVisibility(entries.isEmpty() && (lines.isEmpty() || !allShown) ? View.VISIBLE : View.GONE);
+        if (SystemClock.elapsedRealtime() - keptAt < KEEP_MS) return;
+        keptAt = SystemClock.elapsedRealtime();
+        store.keepOnNow();
+    }
+
+    private List<Line> lines(Saved saved, boolean byPage, boolean searching) {
+        List<Line> lines = new ArrayList<>();
+        Set<String> urls = new LinkedHashSet<>(), with = new LinkedHashSet<>();
+        for (Saved.Page page : saved.pages) urls.add(page.url);
+        onNow.only(urls);
+        for (OnNow.Way way : onNow.ways()) with.addAll(way.pages);
+        for (OnNow.Group group : onNow.groups(saved, byPage, search.getText().toString(), now())) {
+            Line head = new Line(Kind.GROUP, group.kind + group.name);
+            head.group = group;
+            lines.add(head);
+            for (OnNow.Entry entry : group.entries) {
+                Line line = new Line(Kind.ENTRY, entry.id + (group.kind == OnNow.Kind.PAGE ? " " + group.name : ""));
+                line.entry = entry;
+                line.group = group;
+                lines.add(line);
+            }
+        }
+        if (searching) return lines;
+        List<Line> without = new ArrayList<>();
+        for (Saved.Page page : saved.pages) {
+            if (with.contains(page.url) || !rounds.lookedAt(page.url)) continue;
+            Line line = new Line(Kind.WITHOUT, page.url);
+            line.page = page;
+            without.add(line);
+        }
+        if (without.isEmpty()) return lines;
+        Line all = new Line(Kind.HOW_MANY_WITHOUT, "");
+        all.number = without.size();
+        lines.add(all);
+        if (allShown) lines.addAll(without);
+        return lines;
+    }
+
+    private void tapped(Line line) {
+        if (line.kind == Kind.ENTRY) {
+            play(line.entry, line.entry.ways);
+        } else if (line.kind == Kind.HOW_MANY_WITHOUT) {
+            allShown = !allShown;
+            show();
+        } else if (line.kind == Kind.WITHOUT) {
+            host.open(line.page.url, null);
+        }
+    }
+
+    private void play(OnNow.Entry entry, List<OnNow.Way> ways) {
+        host.play(new Tries(entry.title, ways, this, this));
+    }
+
+    private boolean held(Line line) {
+        if (line.kind == Kind.WITHOUT) tapped(line);
+        if (line.kind != Kind.ENTRY) return true;
+        OnNow.Entry entry = line.entry;
+        List<CharSequence> what = new ArrayList<>();
+        // With several pages somebody may want to choose.
+        List<OnNow.Way> ways = entry.ways.size() > 1 ? entry.ways : List.of();
+        for (OnNow.Way way : ways) what.add(Urls.host(way.url) + (way.height > 0 ? "  ·  " + activity.getString(R.string.lines, way.height) : "") + "\n" + names(way.pages, null));
+        what.add(activity.getString(R.string.open_page_only));
+        what.add(activity.getString(entry.favourite ? R.string.not_on_top : R.string.keep_on_top));
+        new AlertDialog.Builder(activity).setTitle(entry.title).setItems(what.toArray(new CharSequence[0]), (d, at) -> {
+            if (at < ways.size()) {
+                List<OnNow.Way> first = new ArrayList<>(ways);
+                first.add(0, first.remove(at));
+                play(entry, first);
+            } else if (at == ways.size()) {
+                host.open(entry.ways.get(0).url, entry.ways.get(0).from);
+            } else {
+                onNow.favourite(entry, !entry.favourite);
+                store.keepOnNow();
+                show();
+            }
+        }).show();
+        return true;
+    }
+
+    /** @param but the page that need not be named, or null */
+    private String names(Set<String> pages, String but) {
+        List<String> names = new ArrayList<>();
+        for (Saved.Page page : store.saved().pages) if (pages.contains(page.url) && !page.url.equals(but)) names.add(page.name);
+        return String.join(", ", names);
+    }
+
+    private String below(Line line) {
+        OnNow.Entry entry = line.entry;
+        List<String> words = new ArrayList<>();
+        words.add(activity.getString(entry.live() ? R.string.live : R.string.video));
+        if (entry.height() > 0) words.add(activity.getString(R.string.lines, entry.height()));
+        words.add(ago(now() - entry.seen()));
+        String pages = names(entry.pages(), line.group.kind == OnNow.Kind.PAGE ? line.group.name : null);
+        if (!pages.isEmpty()) words.add(pages);
+        return String.join("  ·  ", words);
+    }
+
+    private String ago(long ms) {
+        long minutes = ms / 60_000;
+        return minutes < 1 ? activity.getString(R.string.now) : minutes < 60 ? activity.getString(R.string.minutes, minutes) : minutes < 48 * 60 ? activity.getString(R.string.hours, minutes / 60)
+                : activity.getString(R.string.days, minutes / 1_440);
+    }
+
+    private String name(OnNow.Group group) {
+        switch (group.kind) {
+            case TOPIC:
+                return group.name;
+            case PAGE:
+                return names(Set.of(group.name), null);
+            case FAVOURITES:
+                return activity.getString(R.string.favourites);
+            case MATCHES:
+                return activity.getString(R.string.matches);
+            case CHANNELS:
+                return activity.getString(R.string.channels);
+            case LIVE:
+                return activity.getString(R.string.live);
+            default:
+                return activity.getString(R.string.videos);
+        }
+    }
+
+    private static boolean at(OnNow.Entry entry, String url) {
+        for (OnNow.Way way : entry.ways) if (way.url.equals(url)) return true;
+        return false;
+    }
+
+    private final class Rows extends BaseAdapter {
+        @Override
+        public int getCount() {
+            return lines.size();
+        }
+
+        @Override
+        public Object getItem(int at) {
+            return null;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public long getItemId(int at) {
+            return ids.computeIfAbsent(lines.get(at).id, id -> (long) ids.size());
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(int at) {
+            return lines.get(at).kind == Kind.GROUP ? 0 : 1;
+        }
+
+        @Override
+        public boolean areAllItemsEnabled() {
+            return false;
+        }
+
+        @Override
+        public boolean isEnabled(int at) {
+            return lines.get(at).kind != Kind.GROUP;
+        }
+
+        @Override
+        public View getView(int at, View old, ViewGroup parent) {
+            Line line = lines.get(at);
+            View row = old != null ? old : activity.getLayoutInflater().inflate(line.kind == Kind.GROUP ? R.layout.group : R.layout.row, parent, false);
+            if (line.kind == Kind.GROUP) {
+                ((TextView) row).setText(name(line.group));
+                return row;
+            }
+            TextView name = row.findViewById(R.id.row_name), below = row.findViewById(R.id.row_below);
+            View play = row.findViewById(R.id.row_play);
+            boolean entry = line.kind == Kind.ENTRY;
+            boolean looking = entry && at(line.entry, CastService.looking()), on = entry && !looking && at(line.entry, onTv);
+            name.setText(entry ? line.entry.title : line.page != null ? line.page.name
+                    : activity.getResources().getQuantityString(R.plurals.pages_without, line.number, line.number));
+            name.setTextColor(activity.getColor(entry ? R.color.text : R.color.text_quiet));
+            below.setText(looking ? activity.getString(R.string.checking) : on ? activity.getString(R.string.channel) : entry ? below(line) : "");
+            below.setTextColor(activity.getColor(looking || on ? R.color.accent_text : R.color.text_quiet));
+            below.setVisibility(below.length() == 0 ? View.GONE : View.VISIBLE);
+            play.setVisibility(entry ? View.VISIBLE : View.GONE);
+            // Not looked at since the app was open the last time.
+            play.setAlpha(entry && Rounds.fresh(now() - line.entry.seen()) ? 1 : 0.4f);
+            return row;
+        }
+    }
+
+    // For the rounds
+
+    @Override
+    public long now() {
+        return System.currentTimeMillis();
+    }
+
+    @Override
+    public long received() {
+        return TrafficStats.getUidRxBytes(Process.myUid());
+    }
+
+    @Override
+    public boolean mayLoad() {
+        Session session = CastService.session();
+        boolean needed = session != null && session.state != null && session.state.optBoolean("relayed");          // the stream on the TV goes through this phone
+        return !needed && network.getActiveNetwork() != null && (allowed || !network.isActiveNetworkMetered());
+    }
+
+    @Override
+    public boolean tight() {
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        activity.getSystemService(ActivityManager.class).getMemoryInfo(memory);
+        return memory.lowMemory;
+    }
+
+    @Override
+    public Runnable check(String url, String from, LinkCheck.Done done) {
+        return new LinkCheck(activity.getApplicationContext(), url, from, done)::cancel;
+    }
+
+    @Override
+    public Runnable again(Found among, Found.Item item, String page, Consumer<Boolean> plays) {
+        return LinkCheck.again(among, item, page, plays);
+    }
+
+    // For what is played
+
+    @Override
+    public Tries.Known stream(OnNow.Way way, String id, String title) {
+        Stream stream = rounds.stream(way.url, id, title);
+        return stream == null ? null : new Tries.Known(stream, rounds.linkAt(way.url));
+    }
+
+    @Override
+    public void tried(OnNow.Way way, boolean worked) {
+        onNow.tried(way.url, worked, now());
+        store.keepOnNow();
+    }
+
+    @Override
+    public void gone(OnNow.Way way) {
+        onNow.gone(way.url);
+        changed();
+    }
+}

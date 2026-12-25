@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.IBinder;
 import android.widget.Toast;
 
+import com.carsoreo.streamcast.link.OnNow;
 import com.carsoreo.streamcast.link.Stream;
 import com.carsoreo.streamcast.link.TvLink;
 
@@ -42,6 +43,8 @@ public final class CastService extends Service implements Session.Listener {
     private static Session session;
     private static Runnable watcher;
     private static CastService running;
+    /** The other pages with the same thing, or null. */
+    private static Tries tries;
 
     private Store store;
     private String shown;
@@ -69,7 +72,43 @@ public final class CastService extends Service implements Session.Listener {
      * @param places where the page's videos were, may still be filled
      */
     static void play(Context context, TvLink tv, Stream stream, long linkAt, String page, String from, List<long[]> places) {
+        only(null);
         start(context, tv, stream, linkAt, page, from, places, false);
+    }
+
+    /** Something that several pages play: the first whose stream the TV can play. */
+    static void play(Context context, TvLink tv, Tries several) {
+        Context app = context.getApplicationContext();
+        only(several);
+        several.begin(new Tries.Tv() {
+            @Override
+            public void play(Stream stream, long linkAt, OnNow.Way way) {
+                Report.say("play " + stream.kind + " " + Report.stream(stream.url) + " from " + Report.place(way.url));
+                start(app, tv, stream, linkAt, way.url, way.from, List.of(), false);
+            }
+
+            @Override
+            public void changed() {
+                if (running != null && session != null) running.changed();
+                else if (watcher != null) watcher.run();
+            }
+
+            @Override
+            public void nothing() {
+                Toast.makeText(app, R.string.no_stream, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private static void only(Tries now) {
+        Tries before = tries;
+        tries = now;
+        if (before != null) before.cancel();
+    }
+
+    /** The page that is being opened for its stream, or null. */
+    static String looking() {
+        return tries == null ? null : tries.looking();
     }
 
     /** Goes on with what {@link Session#save} kept and the TV still plays. */
@@ -93,6 +132,10 @@ public final class CastService extends Service implements Session.Listener {
         order.page = page;
         order.from = from;
         order.places = places;
+        if (running != null && session != null) {
+            running.begin();          // with the screen off Android allows no start
+            return;
+        }
         try {
             context.startForegroundService(new Intent(context, CastService.class));
         } catch (IllegalStateException e) {
@@ -115,14 +158,7 @@ public final class CastService extends Service implements Session.Listener {
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         else startForeground(NOTIFICATION, notification());
         if (order != null) {
-            Order next = order;
-            order = null;
-            Session before = session;
-            session = null;
-            if (before != null) before.end(true);
-            session = new Session(this, next.tv, next.stream, next.linkAt, next.page, next.from, next.onTv, this);
-            session.places = next.places;
-            changed();
+            begin();
         } else if (session == null) {
             stopSelf();
         } else if (intent != null && intent.getAction() != null) {
@@ -133,8 +169,20 @@ public final class CastService extends Service implements Session.Listener {
         return START_NOT_STICKY;
     }
 
+    private void begin() {
+        Order next = order;
+        order = null;
+        Session before = session;
+        session = null;
+        if (before != null) before.end(true);
+        session = new Session(this, next.tv, next.stream, next.linkAt, next.page, next.from, next.onTv, this);
+        session.places = next.places;
+        changed();
+    }
+
     @Override
     public void changed() {
+        if (tries != null && session != null) tries.said(session.page(), session.field("state"), session.refreshing());
         String now = session == null ? "" : session.title() + words(this, session) + session.field("state");
         if (!now.equals(shown)) {
             shown = now;
@@ -169,6 +217,7 @@ public final class CastService extends Service implements Session.Listener {
         if (session != null) {
             if (over) store.cast(null);
             session = null;
+            only(null);
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
         }
@@ -184,6 +233,7 @@ public final class CastService extends Service implements Session.Listener {
 
     /** One or two words for what the TV is doing. */
     static String words(Context context, Session session) {
+        if (looking() != null) return context.getString(R.string.checking);
         if (session.lost) return context.getString(R.string.lost);
         if (session.refreshing()) return context.getString(R.string.new_link);
         if (session.state == null) return context.getString(R.string.connecting);

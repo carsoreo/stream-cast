@@ -84,6 +84,8 @@ public final class MainActivity extends Activity {
     private boolean away;
     /** The page to load as soon as somebody looks. */
     private String later;
+    /** The page of the last time, behind the list with which the app starts: loaded when somebody wants to see it. */
+    private String behind;
     private View notice, noticeReload;
     private TextView noticeText, noticeWhy;
     private final Runnable castChanged = this::showRemote;
@@ -118,7 +120,10 @@ public final class MainActivity extends Activity {
         noticeReload = findViewById(R.id.notice_reload);
 
         findViewById(R.id.back).setOnClickListener(v -> onBackPressed());
-        findViewById(R.id.list).setOnClickListener(v -> panel.toggleStreams());
+        findViewById(R.id.list).setOnClickListener(v -> {
+            if (behind == null) panel.toggleStreams();
+            else panel.openStreams(behind);
+        });
         findViewById(R.id.saved).setOnClickListener(v -> panel.toggleSaved());
         findViewById(R.id.reload).setOnClickListener(v -> {
             if (!panel.reload()) reload();
@@ -201,7 +206,21 @@ public final class MainActivity extends Activity {
             }
 
             @Override
+            public void play(Tries tries) {
+                Toast.makeText(MainActivity.this, R.string.connecting, Toast.LENGTH_SHORT).show();
+                connector.connect(false, tv -> {
+                    askToNotify();
+                    watch.pauseMedia();
+                    CastService.play(MainActivity.this, tv, tries);
+                });
+            }
+
+            @Override
             public void panelChanged() {
+                // Afterwards: it may have made room for another page.
+                page.post(() -> {
+                    if (behind != null && !panel.visible()) MainActivity.this.open(behind);
+                });
                 page.setImportantForAccessibility(panel.visible() ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
                 showFound();
                 showMarks();
@@ -210,11 +229,22 @@ public final class MainActivity extends Activity {
         // Opened again from the list of recent apps, the page shared back then is no longer the one to show.
         boolean again = saved != null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
         if (again || !openShared(getIntent())) {
-            open(store.page());
-            if (saved == null && !store.saved().pages.isEmpty()) panel.showSaved();
+            if (!store.saved().pages.isEmpty() && (saved == null || saved.getBoolean("on now"))) {
+                behind = store.page();
+                if (behind != null) wanted(behind);
+                panel.showNow();
+            } else {
+                open(store.page());
+            }
         }
         if (store.page() == null && web.getUrl() == null) showNotice(R.string.start, 0);
         arrange();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle kept) {
+        super.onSaveInstanceState(kept);
+        kept.putBoolean("on now", panel.showsNow());
     }
 
     @Override
@@ -293,7 +323,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (whole != null) leaveWhole();
-        else if (panel.visible()) panel.hide();
+        else if (panel.visible()) panel.back();
         else if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }
@@ -380,6 +410,7 @@ public final class MainActivity extends Activity {
                 web.destroy();
                 startBrowser();
                 showFound();
+                if (behind != null) return;
                 if (away) {
                     web.onPause();
                     later = url;
@@ -473,6 +504,7 @@ public final class MainActivity extends Activity {
         address.clearFocus();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(address.getWindowToken(), 0);
         if (url == null) return;
+        behind = null;
         address.setText(address.hasFocus() ? url : shortened(url));          // before Android 9 it keeps the focus
         if (from == null) web.loadUrl(url);
         else web.loadUrl(url, Map.of("Referer", from));
@@ -641,14 +673,16 @@ public final class MainActivity extends Activity {
     private void cast(Found among, Found.Item item, String title, String page, String from, boolean chooseTv) {
         if (!chooseTv && foundPanel.getVisibility() != View.VISIBLE) Toast.makeText(this, R.string.connecting, Toast.LENGTH_SHORT).show();
         connector.connect(chooseTv, tv -> {
-            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
-            }
+            askToNotify();
             Stream stream = among.stream(item, UUID.randomUUID().toString(), title);
             watch.pauseMedia();
             Report.say("play " + stream.kind + " " + Report.stream(stream.url) + " from " + Report.place(page));
             CastService.play(this, tv, stream, item.at, page, from, among == watch.found ? watch.places : List.of());
         });
+    }
+
+    private void askToNotify() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
     }
 
     // The remote

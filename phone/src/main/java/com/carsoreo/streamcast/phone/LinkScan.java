@@ -29,6 +29,8 @@ final class LinkScan {
         String name;
         final Row above;
         final int layer;
+        /** What the page's link stands under, see {@link PageLinks.Link#heading}. */
+        final String heading;
         private final int number;
         final List<Row> below = new ArrayList<>();
         /** Of this page alone, without those below. */
@@ -41,9 +43,10 @@ final class LinkScan {
         private boolean again;
         private int opened;
 
-        private Row(String url, String name, Row above, int number) {
-            this.url = url;
-            this.name = name;
+        private Row(PageLinks.Link link, Row above, int number) {
+            url = link.url;
+            name = link.name;
+            heading = link.heading;
             this.above = above;
             this.number = number;
             layer = above == null ? 1 : above.layer + 1;
@@ -58,6 +61,13 @@ final class LinkScan {
             String way = "";
             for (Row row = this; row.above != null; row = row.above) way = way.isEmpty() ? row.name : row.name + " · " + way;
             return way;
+        }
+
+        /** The words of all links on the way, from the page on. */
+        List<String> names() {
+            List<String> names = above == null ? new ArrayList<>() : above.names();
+            names.add(name);
+            return names;
         }
     }
 
@@ -104,15 +114,18 @@ final class LinkScan {
     private final Map<String, Integer> seen = new HashMap<>();
     private Row wanted;
     private int opened;
-    private int most = ALL_PAGES;
+    private final int atOnce;
+    private int most;
     private boolean paused;
 
     /** @param worked the addresses on the way to streams that played the last time: these are looked at first */
     LinkScan(Context context, String page, Collection<String> worked, Listener listener) {
-        this(page, worked, (url, from, done) -> new LinkCheck(context, url, from, done)::cancel, listener);
+        this(page, worked, (url, from, done) -> new LinkCheck(context, url, from, done)::cancel, listener, AT_ONCE, ALL_PAGES);
     }
 
-    LinkScan(String page, Collection<String> worked, Checker checker, Listener listener) {
+    LinkScan(String page, Collection<String> worked, Checker checker, Listener listener, int atOnce, int most) {
+        this.atOnce = atOnce;
+        this.most = most;
         this.page = page;
         this.worked = Set.copyOf(worked);
         this.checker = checker;
@@ -126,7 +139,7 @@ final class LinkScan {
         for (PageLinks.Link link : links.links) {
             Row there = null;
             for (Row row : rows) if (row.url.equals(link.url)) there = row;
-            if (there == null) rows.add(new Row(link.url, link.name, null, rows.size()));
+            if (there == null) rows.add(new Row(link, null, rows.size()));
             else there.name = link.name;
         }
         next();
@@ -239,13 +252,30 @@ final class LinkScan {
         return pages >= ENOUGH_PAGES && seen.getOrDefault(row.above.layer + " " + row.url, 0) * 2 > pages;
     }
 
+    /** Whether a stream further on belongs to the link of the page, and not to the site: that shows after some pages, or when all are read. */
+    boolean own(Row row) {
+        if (row.above == null) return true;
+        int pages = read[row.above.layer];
+        return pages < 2 || seen.getOrDefault(row.above.layer + " " + row.url, 0) * 2 <= pages;
+    }
+
+    /** Enough pages are read to say so, see {@link #own}. */
+    boolean sure() {
+        return read[1] >= ENOUGH_PAGES;
+    }
+
+    /** One of the pages has a link to there, or there were more pages than could be read. */
+    boolean mayLeadTo(String url) {
+        return onPage.contains(url) || taken.contains(url) || opened >= most;
+    }
+
     private void next() {
         while (!paused) {
             Row row = wanted == null || wanted.first != null ? null : waiting(wanted, LAYERS);
             // For a tap there is always one place more.
             int loading = running.size() - trying.size();
-            if (row == null && loading < AT_ONCE) row = nextOfAll();
-            if (row == null || loading > AT_ONCE) return;
+            if (row == null && loading < atOnce) row = nextOfAll();
+            if (row == null || loading > atOnce) return;
             start(row);
         }
     }
@@ -349,7 +379,7 @@ final class LinkScan {
         for (PageLinks.Link link : links.links) {
             if (onPage.contains(link.url)) continue;
             seen.merge(row.layer + " " + link.url, 1, Integer::sum);
-            if (taken.add(link.url)) row.below.add(new Row(link.url, link.name, row, row.below.size()));
+            if (taken.add(link.url)) row.below.add(new Row(link, row, row.below.size()));
         }
     }
 }
