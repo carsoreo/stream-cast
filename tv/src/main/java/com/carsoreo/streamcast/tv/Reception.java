@@ -141,8 +141,12 @@ final class Reception implements TvServer.Tv {
         screen = null;
         pairing.cancel();
         keep(on);
-        if (on == null) state.stopped();
-        else state.away();
+        if (on == null) {
+            state.stopped();
+        } else {
+            state.at(on.place == C.TIME_UNSET ? 0 : on.place, 0);          // the player has forgotten it by now
+            state.away();
+        }
         if (!waiting) close();
     }
 

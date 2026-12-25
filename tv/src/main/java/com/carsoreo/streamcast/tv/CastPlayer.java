@@ -168,6 +168,7 @@ final class CastPlayer {
         failedAt = C.TIME_UNSET;
         if (!again) {
             recovery = new Recovery();
+            player.stop();          // with the decoder of the stream before, some devices also keep the shape of its picture
             player.setPlayWhenReady(!paused);
             player.setTrackSelectionParameters(choices.apply(player.getTrackSelectionParameters()));
         }

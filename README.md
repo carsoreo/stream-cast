@@ -21,7 +21,7 @@ It is a general tool. It does not touch DRM, logins, captchas or bot checks, and
 
 ## Use
 
-1. Open **Stream Cast** on the TV. It shows its address and waits.
+1. Open **Stream Cast** on the TV. It shows its address and waits. Later it can [open by itself](#open-when-casting).
 2. Open a page in **Stream Cast** on the phone, or share one to it, and start the video there.
 3. **Play on TV.** The first time, the TV shows a code to type on the phone.
 
@@ -34,6 +34,33 @@ There are no tabs. A link that opens a new one opens in place of the page when y
 blocked; **Open** shows the last one after all.
 
 When a page asks you to prove that you are human, do so in the page. Where nothing is found, press play in the page first.
+
+### Open when casting
+
+With this switch on the TV's first screen, **Play on TV** brings Stream Cast up there: from behind another app, and out of standby if the
+TV can still be reached then. Nothing else opens it, neither a phone that looks for TVs nor one that is not paired, nor a restart of the TV.
+It is off until you switch it on.
+
+Android wants a permission for that, **Display over other apps**. The switch opens the page for it. On a TV without such a page,
+use a computer with adb. The second line saves it at once; without it, a restart soon after may lose it.
+
+```sh
+adb shell appops set com.carsoreo.streamcast.tv SYSTEM_ALERT_WINDOW allow
+adb shell appops write-settings
+```
+
+TCL televisions also keep apps from starting with the TV, until
+
+```sh
+adb shell cmd appops set com.carsoreo.streamcast.tv APP_AUTO_START allow
+```
+
+When the TV was left with Home or switched off, the phone's remote says **Closed on the TV**; **Play on TV** there goes on where it was.
+
+### Subtitles, audio, quality
+
+Where a stream has several: **Up** on the TV remote, or the button with the two sliders on the phone. A choice holds for this stream, also
+when a new link takes over.
 
 ### Pages with many streams
 
@@ -73,11 +100,13 @@ phone until you share it, and holds no cookies, nothing behind a "?" and no part
 |---|---|
 | OK | Pause, play |
 | Left, right | 10 seconds back, on |
+| Up | Subtitles, audio, quality |
 | Down | Back to live |
-| Back | Stop; with a code on the screen, send that away |
+| Back | Close the panel; stop; with a code on the screen, send that away |
 
-The TV can be found for as long as its app is open. It keeps the screen on for half an hour while it waits. After Home or standby
-the stream is still there, paused where it was. When Android closes the phone app, the remote is back the next time it is opened.
+Without **Open when casting**, the TV can be found for as long as its app is open, and it keeps the screen on for half an hour while it
+waits. After Home or standby the stream is still there for two hours, paused where it was. When Android closes the phone app, the remote
+is back the next time it is opened.
 
 ## Build
 
@@ -120,6 +149,7 @@ cookie. Open `http://<computer>:8080` in the phone app.
 | Live, address without .m3u8 | Found by the content type |
 | Live, only for the device that opened the page | The TV is refused: has to go through the phone |
 | Video, HLS / DASH / MP4 | One minute |
+| Several subtitles, sounds, qualities | HLS, live and not, and DASH |
 | Pop-ups | A link to a new tab, one to advertising, a window by a tap, one by itself |
 | Video tag without `.m3u8`, one quality missing, playlist that calls itself a style sheet | What other finders miss |
 | Ways to a player | Players that wait for a tap or two, sit in frames, or hide their playlist |
@@ -139,7 +169,7 @@ only answers.
 | `POST /pair/start` | | Shows a code on the TV for two minutes |
 | `POST /pair` | `code` | `token` |
 | `POST /play` * | `stream`, `again`, `relayed` | |
-| `POST /command` * | `do`: `pause` `resume` `stop` `live` `seek` `nolink`; `ms` for `seek` | |
+| `POST /command` * | `do`: `pause` `resume` `stop` `live` `seek` `nolink` `choose`; `ms` for `seek`, `kind` and `id` for `choose` | |
 | `GET /state?after=7&wait=25` * | | The state, at once or when it is no longer version 7, after 25 seconds at the latest |
 
 \* with `Authorization: Bearer <token>`
@@ -164,20 +194,35 @@ both in Base64 for addresses. The phone sends its token only after it has found 
 stream with a new link: the TV goes on where it was.
 
 State: `version`, `state` (`idle` `loading` `playing` `paused` `error`), `id`, `title`, `error`, `live`, `behindMs`, `positionMs`,
-`durationMs` (−1 when not known), `relayed`, and `need`. When a link is refused with 401, 403, 404 or 410, `need` holds `number`,
+`durationMs` (−1 when not known), `relayed`, `away`, `choices`, and `need`. When a link is refused with 401, 403, 404 or 410, `need` holds `number`,
 `status` and `playedMs`, until the phone sends `/play` with `again`, or `nolink`. The phone then
 
 - loads the page again when the link had played, or was older than 90 seconds
 - passes the stream on itself when a young link was refused at once: then it is the TV that the site refuses
 - gives up after three new links in a row that did not play for 20 seconds
 
+`away` means that the app on the TV was left and keeps the stream. Then `/play` brings it back, `again` only leaves a new link there, and of
+the commands only `stop` works.
+
+`choices` holds what there is more than one of, with the TV's own words for it:
+
+```json
+[{"kind": "subtitles", "now": "off", "options": [{"id": "off", "name": "Off"}, {"id": "…", "name": "English"}]}]
+```
+
+`kind` is `subtitles`, `audio` or `quality`; without a choice of its own, quality is `auto`.
+
 Errors have a status and one word: 400 `json` `stream` `command`, 403 `pair` `code` `browser`, 404 `path`, 409 `stopped` (the stream
-with this `id` is no longer on), 429 `wait`.
+with this `id` is no longer on) `closed` (the app would have to be on the screen), 429 `wait`.
+
+`away`, `choices`, `choose` and `closed` are new in 1.1. The phone app and the TV app of 1.0 work with those of 1.1, without what is new.
 
 ## Safety
 
 - Only private addresses are answered, and the phone connects to no others
 - Without a token nobody can start or stop anything, or see what is on. The TV keeps hashes of the tokens; **Forget phones** deletes them
+- With **Open when casting** the TV listens all the time, under the same rules. Only `/play` with a token opens the app. Pairing needs the
+  app on the screen
 - Five wrong codes lock pairing for a minute, then two, up to an hour. **Back** on the TV sends a code away, and no new one comes for a minute
 - Requests from pages in a browser are refused
 - What is on the TV is kept on the phone with its cookies, for twelve hours at most, until it is stopped
@@ -191,9 +236,9 @@ stream and the token.
 
 ## Not there yet
 
-- The TV can only be reached while its app is open
+- Out of standby the app only opens when the TV keeps its network on; many have a setting for that
 - The list misses links that are not links but scripts, and lists in a frame of another site
-- No subtitles to choose, and no choice of quality or sound track
+- Captions inside the picture (CEA-608) that a playlist does not mention are offered as soon as the first words have come
 - When a link runs out on a page with several players that wait for a tap, there is no new one: pressing the wrong one would switch the
   channel
 - On Android 14 and newer, the stream may stutter on its way through the phone while the phone's screen is off: Android no longer keeps

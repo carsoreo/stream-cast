@@ -76,7 +76,10 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
         error = null;
         update();
     };
-    private final Runnable hideChoices = () -> choices.hide();
+    private final Runnable hideChoices = () -> {
+        choices.hide();
+        if (watching && !cast.player.getPlayWhenReady()) showOverlay();          // a picture that stands still says why
+    };
     private final Runnable unsure = () -> sure(false);
     private String error;
 
@@ -469,7 +472,7 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
             reception.pairing.dismiss(System.currentTimeMillis());
             showCode(null);
         } else if (choices.visible()) {
-            choices.back();
+            if (!choices.back()) hideChoices.run();
         } else if (watching && overlay.getVisibility() == View.VISIBLE && cast.player.getPlayWhenReady()) hideOverlay.run();
         else if (watching) leave();
         else super.onBackPressed();

@@ -18,6 +18,8 @@ public final class WaitService extends Service {
     private static final int NOTIFICATION = 1;
     private static final String CHANNEL = "wait";
 
+    private static WaitService running;
+
     /** Since Android 10 only apps that may show themselves over others can come to the screen on their own. */
     static boolean allowed(Context context) {
         return Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(context);
@@ -29,13 +31,13 @@ public final class WaitService extends Service {
 
     /** Runs or not, as it is switched on and allowed now. */
     static void update(Context context) {
-        Intent service = new Intent(context, WaitService.class);
         if (!on(context)) {
-            context.stopService(service);
+            // One that is only on its way must begin before it may end, or Android ends the app: it looks for itself then.
+            if (running != null) running.stopSelf();
             return;
         }
         try {
-            context.startForegroundService(service);
+            context.startForegroundService(new Intent(context, WaitService.class));
         } catch (IllegalStateException e) {
             // Not from the background on this TV: from the next time the app is open.
         }
@@ -44,6 +46,7 @@ public final class WaitService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        running = this;
         NotificationChannel channel = new NotificationChannel(CHANNEL, getString(R.string.opens), NotificationManager.IMPORTANCE_LOW);
         channel.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
@@ -69,6 +72,7 @@ public final class WaitService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        running = null;
         Reception.of(this).wait(false);
     }
 

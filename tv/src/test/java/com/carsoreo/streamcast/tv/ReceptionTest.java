@@ -1,6 +1,7 @@
 package com.carsoreo.streamcast.tv;
 
 import android.app.Application;
+import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Looper;
@@ -14,8 +15,10 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowSettings;
 
@@ -140,7 +143,7 @@ public class ReceptionTest implements Reception.Screen {
         ShadowSettings.setCanDrawOverlays(false);
         assertEquals("closed", assertThrows(TvLink.Refused.class, () -> phone.play(stream("1", "a"), false, false)).why);
         assertNull(opened());
-        assertEquals(WaitService.class.getName(), shadowOf(app).getNextStoppedService().getComponent().getClassName());
+        assertFalse(WaitService.on(app));
     }
 
     @Test
@@ -160,6 +163,7 @@ public class ReceptionTest implements Reception.Screen {
         TrackChoices choices = new TrackChoices();
         left(new Reception.Kept(stream("1", "a"), false, 90_000, true, choices));
         assertTrue(now().getBoolean("away"));
+        assertEquals(90_000, now().getLong("positionMs"));
 
         phone.play(stream("1", "b"), true, true);          // a new link meanwhile
         assertNull("is for later", opened());
@@ -204,6 +208,24 @@ public class ReceptionTest implements Reception.Screen {
         new StartReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
         assertNull("not switched on", shadowOf(app).getNextStartedService());
         assertNull(opened());
+    }
+
+    @Test
+    public void theServiceLooksForItself() {
+        ServiceController<WaitService> service = Robolectric.buildService(WaitService.class).create();
+        service.startCommand(0, 1);
+        assertFalse(shadowOf(service.get()).isStoppedBySelf());
+        new Store(app).opens(false);
+        WaitService.update(app);
+        assertTrue(shadowOf(service.get()).isStoppedBySelf());
+        service.destroy();
+
+        // Switched off again before it had begun.
+        service = Robolectric.buildService(WaitService.class).create();
+        assertEquals(Service.START_NOT_STICKY, service.get().onStartCommand(null, 0, 1));
+        assertNotNull("Android wants to see one all the same", shadowOf(service.get()).getLastForegroundNotification());
+        assertTrue(shadowOf(service.get()).isStoppedBySelf());
+        service.destroy();
     }
 
     @Test
