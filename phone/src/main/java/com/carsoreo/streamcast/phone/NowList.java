@@ -263,7 +263,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         for (Line line : lines) if (line.kind == Kind.ENTRY) entries.add(line.entry.id);
         String words = activity.getResources().getQuantityString(R.plurals.streams, entries.size(), entries.size());
         boolean may = mayLoad();
-        if (rounds.busy() && may) words += "  ·  " + activity.getString(R.string.pages_done, rounds.done(), saved.pages.size());
+        if (rounds.busy() && may) words += "  ·  " + activity.getResources().getQuantityString(R.plurals.pages_done, saved.pages.size(), rounds.done(), saved.pages.size());
         status.setText(words);
         boolean none = network.getActiveNetwork() == null;
         paused.setVisibility(none || network.isActiveNetworkMetered() && !allowed ? View.VISIBLE : View.GONE);

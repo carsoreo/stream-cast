@@ -279,7 +279,7 @@ def site_page(number):
         if heading != before:
             body += f"<h3>{html.escape(heading)}</h3>"
         before = heading
-        link = f'<a href="/play/{number}/{mode}/{urllib.parse.quote(title + " " + words, safe="")}">{html.escape(words)}</a>'
+        link = f'<a href="/play/{number}/{mode}/{urllib.parse.quote(title, safe="")}?{urllib.parse.quote(heading + words)}">{html.escape(words)}</a>'
         body += f"<table><tr><td>{html.escape(around)}</td><td>{link}</td></tr></table>" if around else link
     return f"Test site {number}", '<nav><a href="/sites">All sites</a><a href="/login">Login</a></nav>' + body + '<footer><a href="/privacy">Privacy</a></footer>'
 

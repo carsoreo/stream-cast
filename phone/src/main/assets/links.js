@@ -32,7 +32,7 @@
     function under(a, name) {
       var own = a.closest(inHeading), level = own ? +own.tagName[1] : 8;
       if (level > 7 && !(within && within.contains(a))) level--;          // that of another table
-      while (--level > 1) if (above[level] && name.indexOf(above[level]) !== 0 && above[level] !== document.title.trim()) return above[level].slice(0, 100);
+      while (--level > 1) if (above[level] && name !== above[level] && above[level] !== document.title.trim()) return above[level].slice(0, 100);
       return '';
     }
 

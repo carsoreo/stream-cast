@@ -376,8 +376,9 @@ final class Rounds {
         boolean own = source.scan.own(row);
         List<String> names = own ? row.names() : List.of(row.name);
         String title = row.among.title;
+        String[] said = Title.apart(Title.of(names, title), own ? Title.topic(names, title, row.top().heading) : "");
         Known one = known.get(row.url);
-        onNow.plays(new OnNow.Way(row.url, source.scan.from(row), Title.of(names, title), own ? Title.topic(names, title, row.top().heading) : "", live(row.item), height(row.item), length(row.item),
+        onNow.plays(new OnNow.Way(row.url, source.scan.from(row), said[0], said[1], live(row.item), height(row.item), length(row.item),
                 one == null ? phone.now() : one.at, List.of(source.page)));
     }
 

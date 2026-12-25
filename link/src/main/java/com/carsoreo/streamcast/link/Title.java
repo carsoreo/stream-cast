@@ -29,7 +29,7 @@ public final class Title {
             "episode", "part", "season", "series", "round", "game", "games", "match", "matches", "event", "events", "league", "cup", "division", "group", "final", "finals", "day", "week", "one", "two");
     /** Not worth a group: they say when, or that there is something. */
     private static final Set<String> NO_TOPIC = Set.of("a", "the", "of", "and", "in", "on", "at", "to", "for", "live", "stream", "streams", "streaming", "watch", "online", "free", "now", "here", "today", "tonight",
-            "tomorrow", "yesterday", "latest", "popular", "all", "more", "home", "link", "links", "schedule", "upcoming", "new", "next", "menu", "related", "recommended", "am", "pm", "our", "your", "you", "see", "other", "others",
+            "tomorrow", "yesterday", "latest", "popular", "all", "more", "home", "link", "links", "server", "source", "mirror", "player", "play", "click", "button", "hd", "fhd", "uhd", "sd", "4k", "schedule", "upcoming", "new", "next", "menu", "related", "recommended", "am", "pm", "our", "your", "you", "see", "other", "others",
             "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
             "mon", "tue", "wed", "thu", "fri", "sat", "sun", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "oct", "nov", "dec");
     /** The same names with one of these are another event, or the same one at another time. */
@@ -211,5 +211,17 @@ public final class Title {
     public static String topic(List<String> way, String page, String heading) {
         for (int i = said(way, page) - 1; i >= 0; i--) if (isTopic(way.get(i)) && !of(way.get(i)).sides) return way.get(i);
         return heading != null && isTopic(heading) && !of(heading).sides ? heading : "";
+    }
+
+    /**
+     * A link that says little is given together with its heading: "Channels · Channel 5". There the heading is the topic and the rest the name;
+     * in "Eagle Nest · Link 1" the heading is the name.
+     *
+     * @return the name and the topic
+     */
+    public static String[] apart(String name, String topic) {
+        if (topic.isEmpty() || !name.startsWith(topic + " · ")) return new String[]{name, name.equals(topic) ? "" : topic};
+        String rest = name.substring(topic.length() + 3);
+        return topicKey(rest).isEmpty() ? new String[]{name, ""} : new String[]{rest, topic};
     }
 }

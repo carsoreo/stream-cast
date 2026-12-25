@@ -205,6 +205,14 @@ public class OnNowTest {
     }
 
     @Test
+    public void aHeadingInFrontOfALinkThatSaysLittle() {
+        assertEquals("[Channel 5, Channels]", java.util.Arrays.toString(Title.apart("Channels · Channel 5", "Channels")));
+        assertEquals("[Eagle Nest · Link 1, ]", java.util.Arrays.toString(Title.apart("Eagle Nest · Link 1", "Eagle Nest")));
+        assertEquals("[Eagle Nest, Animals]", java.util.Arrays.toString(Title.apart("Eagle Nest", "Animals")));
+        assertEquals("[Films, ]", java.util.Arrays.toString(Title.apart("Films", "Films")));
+    }
+
+    @Test
     public void whatIsShown() {
         assertEquals("North vs South", Title.of("19:00 Watch North vs South live stream HD").text);
         assertEquals("North vs South", Title.of("Premier League: North vs South").text);

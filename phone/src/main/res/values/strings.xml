@@ -77,7 +77,6 @@
     <string name="no_network">No network</string>
     <string name="nothing_on">Nothing on now</string>
     <string name="not_found">Nothing found</string>
-    <string name="pages_done">%1$d of %2$d pages…</string>
     <string name="video">Video</string>
     <string name="lines">%dp</string>
     <string name="now">now</string>
@@ -90,6 +89,10 @@
     <string name="videos">Videos</string>
     <string name="keep_on_top">Add to favorites</string>
     <string name="not_on_top">Remove from favorites</string>
+    <plurals name="pages_done">
+        <item quantity="one">%1$d of %2$d page…</item>
+        <item quantity="other">%1$d of %2$d pages…</item>
+    </plurals>
     <plurals name="pages_without">
         <item quantity="one">%d page without a stream</item>
         <item quantity="other">%d pages without a stream</item>
