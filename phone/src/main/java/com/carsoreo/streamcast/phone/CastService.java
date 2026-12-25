@@ -127,6 +127,7 @@ public final class CastService extends Service implements Session.Listener {
             stopSelf();
         } else if (intent != null && intent.getAction() != null) {
             if (intent.getAction().equals("stop")) session.stop();
+            else if (intent.getAction().equals("bring")) session.bring();
             else session.command(intent.getAction(), 0);
         }
         return START_NOT_STICKY;
@@ -143,8 +144,8 @@ public final class CastService extends Service implements Session.Listener {
     }
 
     @Override
-    public void notSent() {
-        Toast.makeText(this, R.string.no_tv, Toast.LENGTH_SHORT).show();
+    public void notSent(boolean closed) {
+        Toast.makeText(this, closed ? R.string.tv_closed : R.string.no_tv, Toast.LENGTH_SHORT).show();
     }
 
     @Override
@@ -186,6 +187,7 @@ public final class CastService extends Service implements Session.Listener {
         if (session.lost) return context.getString(R.string.lost);
         if (session.refreshing()) return context.getString(R.string.new_link);
         if (session.state == null) return context.getString(R.string.connecting);
+        if (session.away()) return context.getString(R.string.away);
         String text;
         switch (session.field("state")) {
             case "playing":
@@ -220,8 +222,9 @@ public final class CastService extends Service implements Session.Listener {
         if (session != null) {
             builder.setContentText(words(this, session));
             boolean paused = session.field("state").equals("paused");
-            builder.addAction(action(paused ? "resume" : "pause", paused ? R.string.resume : R.string.pause));
-            if (session.state != null && session.state.optBoolean("live")) builder.addAction(action("live", R.string.to_live));
+            if (session.away()) builder.addAction(action("bring", R.string.play_on_tv));
+            else builder.addAction(action(paused ? "resume" : "pause", paused ? R.string.resume : R.string.pause));
+            if (!session.away() && session.state != null && session.state.optBoolean("live")) builder.addAction(action("live", R.string.to_live));
             builder.addAction(action("stop", R.string.stop));
         }
         return builder.build();

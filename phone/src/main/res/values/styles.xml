@@ -16,11 +16,21 @@
         <item name="android:colorAccent">@color/accent_text</item>
         <item name="android:fontFamily">@font/forest_inter_regular</item>
         <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorAlertDialogListItem">@color/text</item>
+        <item name="android:windowTitleStyle">@style/DialogTitle</item>
         <item name="android:buttonBarButtonStyle">@style/DialogButton</item>
     </style>
 
     <style name="Menu" parent="@android:style/Widget.Material.PopupMenu.Overflow">
         <item name="android:popupBackground">@drawable/dialog</item>
+    </style>
+
+    <style name="DialogTitle" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:fontFamily">@font/forest_inter_bold</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
     </style>
 
     <style name="DialogButton" parent="@android:style/Widget.Material.Button.Borderless.Colored">

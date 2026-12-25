@@ -60,13 +60,14 @@ public final class MainActivity extends Activity {
 
     private Store store;
     private Connector connector;
+    private Options options;
     private WebView web;
     private PageWatch watch;
     private Panel panel;
     private FrameLayout page;
     private EditText address;
     private ProgressBar progress;
-    private View popup, foundPanel, remote;
+    private View popup, foundPanel, remote, remoteOptions;
     private TextView foundName, foundCount, remoteTitle, remoteStatus, remotePause, remoteLive, remoteStop;
     private SeekBar remoteSeek;
     private String popupUrl;
@@ -93,7 +94,8 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         setContentView(R.layout.activity_main);
         store = new Store(this);
-        connector = new Connector(this, store);
+        connector = new Connector(this, store, this::showFound);
+        options = new Options(this);
         Report.start(this);
         Ads.load(this);
         page = findViewById(R.id.page);
@@ -144,8 +146,12 @@ public final class MainActivity extends Activity {
         });
         remotePause.setOnClickListener(v -> {
             Session session = CastService.session();
-            if (session != null) session.command(session.field("state").equals("paused") ? "resume" : "pause", 0);
+            if (session == null) return;
+            if (session.away()) session.bring();
+            else session.command(session.field("state").equals("paused") ? "resume" : "pause", 0);
         });
+        remoteOptions = findViewById(R.id.remote_options);
+        remoteOptions.setOnClickListener(v -> options.show());
         remoteLive.setOnClickListener(v -> {
             if (CastService.session() != null) CastService.session().command("live", 0);
         });
@@ -247,6 +253,7 @@ public final class MainActivity extends Activity {
         Report.keep();
         panel.away(true);
         CastService.unwatch(castChanged);
+        options.hide();
     }
 
     @Override
@@ -477,7 +484,6 @@ public final class MainActivity extends Activity {
         else web.reload();
     }
 
-    /** Some pages do not work without their advertising. */
     /** Which panel is open, and whether this page is saved. */
     private void showMarks() {
         ImageButton list = findViewById(R.id.list), saved = findViewById(R.id.saved);
@@ -518,6 +524,7 @@ public final class MainActivity extends Activity {
                 .setPositiveButton(R.string.share, (d, i) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Report.text()), null))).show();
     }
 
+    /** Some pages do not work without their advertising. */
     private void switchAds() {
         String url = web.getUrl();
         if (!Urls.isWeb(url)) return;
@@ -610,6 +617,7 @@ public final class MainActivity extends Activity {
         if (all.isEmpty()) return;
         foundName.setText(title());
         foundCount.setText(getString(R.string.found, all.size()));
+        ((TextView) findViewById(R.id.cast)).setText(connector.connecting() ? R.string.connecting : R.string.play_on_tv);
     }
 
     private String title() {
@@ -631,6 +639,7 @@ public final class MainActivity extends Activity {
 
     /** @param among what the page had asked for when it was chosen: until there is a TV, another page may be open */
     private void cast(Found among, Found.Item item, String title, String page, String from, boolean chooseTv) {
+        if (!chooseTv && foundPanel.getVisibility() != View.VISIBLE) Toast.makeText(this, R.string.connecting, Toast.LENGTH_SHORT).show();
         connector.connect(chooseTv, tv -> {
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
@@ -653,27 +662,30 @@ public final class MainActivity extends Activity {
         }
         boolean busy = session != null && !session.field("state").equals("error");
         panel.onTv(busy ? session.page() : null);
+        options.changed();
         findViewById(R.id.cast).setBackgroundResource(busy ? R.drawable.button_quiet : R.drawable.button_accent);
         if (session == null) return;
         session.watched = true;
         remoteTitle.setText(session.title());
-        remotePause.setText(session.field("state").equals("paused") ? R.string.resume : R.string.pause);
+        boolean closed = session.away();
+        remotePause.setText(closed ? R.string.play_on_tv : session.field("state").equals("paused") ? R.string.resume : R.string.pause);
+        remoteOptions.setVisibility(session.choices().isEmpty() ? View.GONE : View.VISIBLE);
         boolean live = session.state != null && session.state.optBoolean("live");
         long duration = session.state == null ? -1 : session.state.optLong("durationMs", -1);
         // Of a stream that has failed there is nothing to do but to put it away.
         remotePause.setVisibility(busy ? View.VISIBLE : View.GONE);
         remoteStop.setText(busy ? R.string.stop : R.string.close);
-        remoteLive.setVisibility(live && busy ? View.VISIBLE : View.GONE);
-        remoteSeek.setVisibility(!live && duration > 0 && busy ? View.VISIBLE : View.GONE);
+        remoteLive.setVisibility(live && busy && !closed ? View.VISIBLE : View.GONE);
+        remoteSeek.setVisibility(!live && duration > 0 && busy && !closed ? View.VISIBLE : View.GONE);
         if (seeking) return;
         String words = CastService.words(this, session);
         boolean bad = session.lost || session.field("state").equals("error");
-        remoteStatus.setTextColor(getColor(bad ? R.color.error_text : R.color.accent_text));
+        remoteStatus.setTextColor(getColor(bad ? R.color.error_text : closed ? R.color.text_quiet : R.color.accent_text));
         if (!live && duration > 0) {
             long position = session.state.optLong("positionMs");
             remoteSeek.setMax((int) duration);
             remoteSeek.setProgress((int) position);
-            if (!bad) words += "  ·  " + CastService.clock(position) + " / " + CastService.clock(duration);
+            if (!bad && !closed) words += "  ·  " + CastService.clock(position) + " / " + CastService.clock(duration);
         }
         remoteStatus.setText(words);
     }

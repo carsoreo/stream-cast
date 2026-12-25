@@ -198,13 +198,25 @@ public class SiteTest {
         Stream[] onTv = new Stream[1];
         TvServer.Tv tv = new TvServer.Tv() {
             @Override
-            public void play(Stream stream, boolean again, boolean relayed) {
+            public boolean play(Stream stream, boolean again, boolean relayed) {
                 onTv[0] = stream;
                 state.opened(stream, relayed);
+                return true;
             }
 
             @Override
-            public void command(String what, long ms) {
+            public boolean command(String what, long ms) {
+                return true;
+            }
+
+            @Override
+            public boolean choose(String kind, String id) {
+                return true;
+            }
+
+            @Override
+            public boolean onScreen() {
+                return true;
             }
 
             @Override

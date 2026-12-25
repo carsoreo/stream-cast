@@ -47,33 +47,55 @@ final class Connector {
     private static final long KEEP_MS = 12 * 3_600_000L;
 
     private static final int NOT_FOUND_MS = 6_000;
+    /** A TV in standby may only hear the second one. */
+    private static final int TRIES = 2;
 
     private final Activity activity;
     private final Store store;
+    private final Runnable changed;
     private final ExecutorService calls = Executors.newCachedThreadPool();
     private TvFinder finder;
     private AlertDialog dialog;
     /** A code is on its way: the fourth digit sends it, and OK would send it again. */
     private boolean sending;
+    private boolean connecting;
 
-    Connector(Activity activity, Store store) {
+    /** @param changed is told when {@link #connecting} is another */
+    Connector(Activity activity, Store store, Runnable changed) {
+        this.changed = changed;
         this.activity = activity;
         this.store = store;
     }
 
     /** The TV of the last time when it answers, else a list. */
     void connect(boolean choose, Ready ready) {
+        if (connecting) return;
         String address = store.lastAddress();
         String id = store.lastTv();
         if (choose || address == null || id == null) {
             choose(ready);
             return;
         }
-        say(R.string.connecting);
-        in(() -> link(address), (tv, error) -> {
+        connecting = true;
+        changed.run();
+        in(() -> {
+            for (int i = 1; ; i++) {
+                try {
+                    return link(address);
+                } catch (IOException e) {
+                    if (i == TRIES) throw e;
+                }
+            }
+        }, (tv, error) -> {
+            connecting = false;
+            changed.run();
             if (error == null && tv != null && id.equals(tv.id) && tv.known) use(tv, ready);
             else choose(ready);
         });
+    }
+
+    boolean connecting() {
+        return connecting;
     }
 
     /** After Android has closed the app: goes on with what is still on the TV. Says nothing when there is no TV. */
@@ -188,7 +210,7 @@ final class Connector {
             if (!tv.known) new TvLink(address, null).startPairing();
             return tv;
         }, (tv, error) -> {
-            if (error != null) say(error instanceof TvLink.Refused && ((TvLink.Refused) error).status == 429 ? R.string.code_wait : R.string.no_tv);
+            if (error != null) say(TvLink.Refused.is(error, "wait") ? R.string.code_wait : TvLink.Refused.is(error, "closed") ? R.string.tv_closed : R.string.no_tv);
             else if (tv.known) use(tv, ready);
             else askCode(tv, ready);
         });

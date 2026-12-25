@@ -14,11 +14,23 @@ public final class TvServer implements Closeable {
 
     /** Called in the server's threads. */
     public interface Tv {
-        /** @param again the same stream with a new link: go on where it was */
-        void play(Stream stream, boolean again, boolean relayed);
+        /**
+         * @param again the same stream with a new link: go on where it was
+         * @return false when the app is not on the screen and may not come there by itself
+         */
+        boolean play(Stream stream, boolean again, boolean relayed);
 
-        /** @param what "pause", "resume", "stop", "live", "seek" or "nolink" */
-        void command(String what, long ms);
+        /**
+         * @param what "pause", "resume", "stop", "live", "seek" or "nolink"
+         * @return false when the app is not on the screen, and it would have to be
+         */
+        boolean command(String what, long ms);
+
+        /** One of the options in the state, see {@link Choice}. */
+        boolean choose(String kind, String id);
+
+        /** Without it there is no pairing: nobody would see the code. */
+        boolean onScreen();
 
         /** The code to show, or null to take it away. */
         void showCode(String code);
@@ -84,6 +96,10 @@ public final class TvServer implements Closeable {
                         .put("proofs", new JSONArray(pairing.proofs(request.query("nonce")))));
                 return;
             case "POST /pair/start":
+                if (!tv.onScreen()) {
+                    refuse(reply, 409, "closed");
+                    return;
+                }
                 String code = pairing.begin(now);
                 if (code == null) {
                     refuse(reply, 429, "wait");
@@ -121,17 +137,21 @@ public final class TvServer implements Closeable {
                     refuse(reply, 409, "stopped");          // meanwhile somebody pressed Back, or another stream is on
                     return;
                 }
-                tv.play(stream, again, body.optBoolean("relayed"));
-                ok(reply, new JSONObject());
+                done(reply, tv.play(stream, again, body.optBoolean("relayed")));
                 return;
             case "POST /command":
                 String what = body.optString("do");
+                if (what.equals("choose")) {
+                    String kind = body.optString("kind"), option = body.optString("id");
+                    if (!Choice.isKind(kind) || option.isEmpty() || option.length() > Choice.LONGEST_ID) refuse(reply, 400, "command");
+                    else done(reply, tv.choose(kind, option));
+                    return;
+                }
                 if (!what.matches("pause|resume|stop|live|seek|nolink")) {
                     refuse(reply, 400, "command");
                     return;
                 }
-                tv.command(what, Math.max(0, body.optLong("ms")));
-                ok(reply, new JSONObject());
+                done(reply, tv.command(what, Math.max(0, body.optLong("ms"))));
                 return;
             default:
                 refuse(reply, 404, "path");
@@ -140,6 +160,11 @@ public final class TvServer implements Closeable {
 
     private static long number(String text) {
         return text != null && text.matches("\\d{1,15}") ? Long.parseLong(text) : 0;
+    }
+
+    private static void done(HttpServer.Reply reply, boolean done) throws IOException {
+        if (done) ok(reply, new JSONObject());
+        else refuse(reply, 409, "closed");
     }
 
     private static void ok(HttpServer.Reply reply, JSONObject json) throws IOException {

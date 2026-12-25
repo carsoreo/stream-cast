@@ -11,19 +11,25 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
+import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy;
 
+import com.carsoreo.streamcast.link.Choice;
 import com.carsoreo.streamcast.link.Fetch;
 import com.carsoreo.streamcast.link.Media;
 import com.carsoreo.streamcast.link.Recovery;
 import com.carsoreo.streamcast.link.Recovery.Problem;
 import com.carsoreo.streamcast.link.Stream;
 import com.carsoreo.streamcast.link.TvState;
+
+import java.util.List;
 
 /** Plays one stream and keeps it going. Everything here runs in the main thread. */
 final class CastPlayer {
@@ -36,6 +42,8 @@ final class CastPlayer {
 
         /** The video is over. */
         void ended();
+
+        void subtitles(List<Cue> cues);
     }
 
     private static final int TICK_MS = 1_000;
@@ -52,6 +60,7 @@ final class CastPlayer {
     private final Screen screen;
     private final Timeline.Window window = new Timeline.Window();
 
+    private TrackChoices choices = new TrackChoices();
     private Stream stream;
     private Recovery recovery = new Recovery();
     /** Counts the links, so that a late answer to an old one is not taken for one to the new. */
@@ -95,7 +104,15 @@ final class CastPlayer {
             }
 
             @Override
+            public void onCues(CueGroup cues) {
+                if (!cues.cues.isEmpty() && choices.captions()) chosen();
+                screen.subtitles(choices.subtitlesShown() ? cues.cues : List.of());
+            }
+
+            @Override
             public void onTracksChanged(Tracks tracks) {
+                choices.tracks(tracks);
+                chosen();
                 noSound = tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true);
                 if (tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) fail(isProtected(tracks) ? R.string.error_protected : R.string.error_format);
             }
@@ -111,12 +128,37 @@ final class CastPlayer {
 
     /** @param again the same stream with a new link: go on where it was, or at the live edge */
     void play(Stream stream, boolean again) {
+        if (!again) choices = new TrackChoices();
         play(stream, again, C.TIME_UNSET, false);
     }
 
-    /** After the app was away: paused, where it was. */
-    void restore(Stream stream, long at) {
-        play(stream, false, at, true);
+    /** After the app was away: where it was, and as it was. */
+    void restore(Stream stream, long at, boolean paused, TrackChoices choices) {
+        this.choices = choices;
+        play(stream, false, at, paused);
+    }
+
+    /** What can be chosen now, and what is on. */
+    List<Choice> choices() {
+        return choices.list();
+    }
+
+    /** To go on later as it was. */
+    TrackChoices keepChoices() {
+        return choices;
+    }
+
+    void choose(String kind, String id) {
+        if (!choices.choose(kind, id)) return;
+        chosen();
+        screen.subtitles(List.of());          // those on the screen are from the track before
+        screen.update();
+    }
+
+    private void chosen() {
+        TrackSelectionParameters now = choices.apply(player.getTrackSelectionParameters());
+        if (!now.equals(player.getTrackSelectionParameters())) player.setTrackSelectionParameters(now);
+        state.choices(Choice.toJson(choices.list()));
     }
 
     private void play(Stream stream, boolean again, long at, boolean paused) {
@@ -127,6 +169,7 @@ final class CastPlayer {
         if (!again) {
             recovery = new Recovery();
             player.setPlayWhenReady(!paused);
+            player.setTrackSelectionParameters(choices.apply(player.getTrackSelectionParameters()));
         }
         this.stream = stream;
         playedMs = steadyMs = 0;

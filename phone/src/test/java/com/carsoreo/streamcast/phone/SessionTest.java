@@ -7,6 +7,7 @@ import android.webkit.CookieManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebViewClient;
 
+import com.carsoreo.streamcast.link.Choice;
 import com.carsoreo.streamcast.link.Fetch;
 import com.carsoreo.streamcast.link.Found;
 import com.carsoreo.streamcast.link.Pairing;
@@ -63,6 +64,9 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
     private Session session;
     private boolean ended;
     private boolean notSent;
+    private boolean closed;
+    private volatile boolean onScreen = true;
+    private volatile boolean lastAgain;
     private boolean notStopped;
     private boolean over;
     private Process process;
@@ -276,6 +280,55 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
     }
 
     @Test
+    public void theAppOnTheTvWasLeft() throws Exception {
+        cast("live", 0);
+        state.away();
+        until(() -> session.away());
+        assertFalse("nobody asked for it", ended);
+        assertEquals("Closed on the TV", CastService.words(RuntimeEnvironment.getApplication(), session));
+        onTv = null;
+        session.bring();
+        until(() -> onTv != null && !session.away());
+        assertFalse("not a new link, but a wish to see it", lastAgain);
+        assertEquals("1", onTv.id);
+    }
+
+    @Test
+    public void thePhoneDoesNotWaitForeverForATvThatWasLeft() throws Exception {
+        cast("live", 0);
+        state.away();
+        until(() -> session.away());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(4));
+        state.relayed(true);          // so that the TV says something
+        until(() -> ended);
+        assertFalse("found again when the app is opened", over);
+    }
+
+    @Test
+    public void theTvMayNotOpenByItself() throws Exception {
+        onScreen = false;
+        Found found = new Found("app");
+        Found.Item item = found.request("https://a.example/a.m3u8", sent(), null, 0);
+        session = new Session(RuntimeEnvironment.getApplication(), link, found.stream(item, "1", ""), 0, "https://a.example/", null, false, this);
+        until(() -> ended);
+        assertTrue(notSent && closed);
+    }
+
+    @Test
+    public void choices() throws Exception {
+        cast("live", 0);
+        assertEquals(List.of(), session.choices());
+        state.choices(Choice.toJson(List.of(new Choice(Choice.AUDIO, List.of(new Choice.Option("en", "English"), new Choice.Option("de", "Deutsch")), "en"))));
+        until(() -> !session.choices().isEmpty());
+        assertEquals("English", session.choices().get(0).nowName());
+        session.choose(Choice.AUDIO, "de");
+        until(() -> lastCommand.equals("audio de"));
+        state.away();
+        until(() -> session.away());
+        assertEquals("nothing to choose while nobody sees it", List.of(), session.choices());
+    }
+
+    @Test
     public void noTv() throws Exception {
         server.close();
         Found found = new Found("app");
@@ -290,8 +343,9 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
     }
 
     @Override
-    public void notSent() {
+    public void notSent(boolean closed) {
         notSent = true;
+        this.closed = closed;
     }
 
     @Override
@@ -310,14 +364,29 @@ public class SessionTest implements Session.Listener, TvServer.Tv {
     }
 
     @Override
-    public void play(Stream stream, boolean again, boolean relayed) {
+    public boolean play(Stream stream, boolean again, boolean relayed) {
+        if (!onScreen) return false;
+        lastAgain = again;
         onTv = stream;
         state.opened(stream, relayed);
+        return true;
     }
 
     @Override
-    public void command(String what, long ms) {
+    public boolean command(String what, long ms) {
         lastCommand = what;
+        return true;
+    }
+
+    @Override
+    public boolean choose(String kind, String id) {
+        lastCommand = kind + " " + id;
+        return true;
+    }
+
+    @Override
+    public boolean onScreen() {
+        return onScreen;
     }
 
     @Override

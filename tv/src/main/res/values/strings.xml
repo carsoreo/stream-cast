@@ -6,6 +6,13 @@
     <string name="code">Code</string>
     <string name="forget">Forget phones</string>
     <string name="forget_sure">Press again to forget</string>
+    <string name="opens">Open when casting</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="audio">Audio</string>
+    <string name="quality">Quality</string>
+    <string name="to_choices">▲  Options</string>
     <string name="loading">Loading</string>
     <string name="paused">Paused</string>
     <string name="live">Live</string>
@@ -21,5 +28,7 @@
     <string name="error_network">Stream not reachable</string>
     <string name="error_phone">No answer from the phone</string>
     <string name="error_no_link">No new link. Open the page on the phone.</string>
+    <string name="error_closed">Open Stream Cast on the TV</string>
+    <string name="error_overlay">Not allowed: Display over other apps</string>
     <string name="error_other">Playback failed (%s)</string>
 </resources>

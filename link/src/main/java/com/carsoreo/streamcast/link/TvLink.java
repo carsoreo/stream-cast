@@ -29,6 +29,10 @@ public final class TvLink {
             this.status = status;
             this.why = why;
         }
+
+        public static boolean is(IOException error, String why) {
+            return error instanceof Refused && ((Refused) error).why.equals(why);
+        }
     }
 
     /** "192.168.1.50:47810" */
@@ -70,6 +74,11 @@ public final class TvLink {
 
     public void command(String what, long ms) throws IOException {
         call("POST", "/command", new JSONObject().put("do", what).put("ms", ms), 5_000);
+    }
+
+    /** @param id of an option in the state, see {@link Choice} */
+    public void choose(String kind, String id) throws IOException {
+        call("POST", "/command", new JSONObject().put("do", "choose").put("kind", kind).put("id", id), 5_000);
     }
 
     /** Waits until something is different from the version seen last, at most so many seconds. */

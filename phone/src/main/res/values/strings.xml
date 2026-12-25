@@ -34,6 +34,11 @@
     <string name="stop">Stop</string>
     <string name="to_live">Live</string>
     <string name="channel">On the TV</string>
+    <string name="away">Closed on the TV</string>
+    <string name="options">Options</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="audio">Audio</string>
+    <string name="quality">Quality</string>
     <string name="open_page">No new link. Open the page again.</string>
     <string name="start">Open a page and start the video</string>
     <string name="page_failed">Page not available</string>
@@ -42,7 +47,6 @@
     <string name="nothing_there">Nothing at this address</string>
     <string name="page_crashed">The page crashed twice</string>
     <string name="bad_certificate">The site\'s certificate is not valid</string>
-    <string name="home">Home</string>
     <string name="page_streams">Streams on this page</string>
     <string name="saved">Saved</string>
     <string name="save_page">Save this page</string>

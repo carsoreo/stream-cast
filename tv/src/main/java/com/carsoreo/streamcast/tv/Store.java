@@ -34,6 +34,15 @@ final class Store implements Pairing.Store {
         return name == null || name.trim().isEmpty() ? Build.MODEL : name.trim();
     }
 
+    /** "Open when casting" is switched on; whether Android allows it is another matter, see {@link WaitService#on}. */
+    boolean opens() {
+        return preferences.getBoolean("opens", false);
+    }
+
+    void opens(boolean now) {
+        preferences.edit().putBoolean("opens", now).apply();
+    }
+
     @Override
     public Set<String> load() {
         return new HashSet<>(preferences.getStringSet("phones", Set.of()));

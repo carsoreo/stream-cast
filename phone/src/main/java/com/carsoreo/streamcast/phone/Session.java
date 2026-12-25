@@ -8,6 +8,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.webkit.CookieManager;
 
+import com.carsoreo.streamcast.link.Choice;
 import com.carsoreo.streamcast.link.Fallback;
 import com.carsoreo.streamcast.link.Fetch;
 import com.carsoreo.streamcast.link.Relay;
@@ -35,8 +36,8 @@ final class Session {
         /** The state on the TV or here has changed. */
         void changed();
 
-        /** The TV never got the stream. */
-        void notSent();
+        /** The TV did not get the stream. @param closed its app is not open, and does not open by itself */
+        void notSent(boolean closed);
 
         /** "Stop" did not reach the TV. */
         void notStopped();
@@ -82,6 +83,8 @@ final class Session {
     /** The relay's address may be out of date: the TV was away, or this session goes on with one that Android had closed. */
     private boolean checkRelay;
     private boolean stopFailed;
+    /** Since when the app on the TV is no longer on the screen, or 0. */
+    private long awaySince;
 
     /** The last answer of the TV, see the README; null before the first. */
     JSONObject state;
@@ -138,7 +141,45 @@ final class Session {
         return refresher != null;
     }
 
+    /** The stream waits on the TV, but its app was left, or the TV is off. */
+    boolean away() {
+        return state != null && state.optBoolean("away");
+    }
+
+    List<Choice> choices() {
+        return state == null || away() || field("state").equals("error") ? List.of() : Choice.parse(state.optJSONArray("choices"));
+    }
+
     // To the TV
+
+    void choose(String kind, String id) {
+        later(() -> {
+            try {
+                tv.choose(kind, id);
+            } catch (IOException e) {
+                // The state still shows what is on.
+            }
+        });
+    }
+
+    /** "Play on TV" for what waits there: the TV knows where it was. */
+    void bring() {
+        Stream direct = stream;
+        Relay through = relay;
+        later(() -> {
+            try {
+                play(direct, through, false);
+            } catch (IOException e) {
+                handler.post(() -> {
+                    if (!ended) listener.notSent(TvLink.Refused.is(e, "closed"));
+                });
+            }
+        });
+    }
+
+    private void play(Stream direct, Relay through, boolean again) throws IOException {
+        tv.play(through == null ? direct : through.through(direct, withBrowserCookies(direct)), again, through != null);
+    }
 
     void command(String what, long ms) {
         later(() -> {
@@ -198,13 +239,13 @@ final class Session {
         Relay through = relay;
         later(() -> {
             try {
-                tv.play(through == null ? direct : through.through(direct, withBrowserCookies(direct)), again, through != null);
+                play(direct, through, again);
             } catch (TvLink.Refused e) {
-                handler.post(again ? () -> end(true) : () -> notSent(true));          // stopped on the TV meanwhile, or no longer paired
+                handler.post(again ? () -> end(true) : () -> notSent(true, e.why.equals("closed")));          // stopped on the TV meanwhile, or no longer paired
             } catch (IOException e) {
                 boolean waits = System.nanoTime() - since < TV_WAITS_MS * 1_000_000L;
                 handler.post(() -> {
-                    if (!again) notSent(false);
+                    if (!again) notSent(false, false);
                     else if (waits && direct == stream && through == relay) handler.postDelayed(() -> send(true, since), 2_000);
                 });
             }
@@ -212,8 +253,8 @@ final class Session {
     }
 
     /** @param sure false when it may have arrived after all, and what was on before may still be */
-    private void notSent(boolean sure) {
-        if (!ended) listener.notSent();
+    private void notSent(boolean sure, boolean closed) {
+        if (!ended) listener.notSent(closed);
         end(sure);
     }
 
@@ -288,7 +329,7 @@ final class Session {
         if (!ours) {
             // Before the first play has arrived, the TV is still idle or busy with something else.
             if (started) end(true);
-            else if (SystemClock.elapsedRealtime() - begun > NOT_THERE_MS) notSent(false);
+            else if (SystemClock.elapsedRealtime() - begun > NOT_THERE_MS) notSent(false, false);
             return;
         }
         boolean first = !started;
@@ -296,6 +337,12 @@ final class Session {
         state = now;
         if (first) listener.renewed();
         report();
+        if (!away()) awaySince = 0;
+        else if (awaySince == 0) awaySince = SystemClock.elapsedRealtime();
+        else if (!watched && SystemClock.elapsedRealtime() - awaySince > LOST_MS) {
+            end(false);          // the phone need not stay awake for it: the app finds it again when it is opened
+            return;
+        }
         goOn();
         if (checkRelay) {
             checkRelay = false;
@@ -328,7 +375,7 @@ final class Session {
     }
 
     private void report() {
-        String now = field("state") + (state.optBoolean("live") ? ", live" : "") + (state.optBoolean("relayed") ? ", through the phone" : "") + " " + field("error");
+        String now = field("state") + (state.optBoolean("live") ? ", live" : "") + (state.optBoolean("relayed") ? ", through the phone" : "") + (away() ? ", closed" : "") + " " + field("error");
         if (now.equals(reported)) return;
         reported = now;
         Report.say("TV: " + now.trim());

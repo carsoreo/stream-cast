@@ -6,10 +6,13 @@ import android.os.Looper;
 import android.view.Surface;
 
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.text.Cue;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.test.utils.CapturingRenderersFactory;
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig;
 
+import com.carsoreo.streamcast.link.Choice;
 import com.carsoreo.streamcast.link.Found;
 import com.carsoreo.streamcast.link.Stream;
 import com.carsoreo.streamcast.link.TvState;
@@ -59,6 +62,7 @@ public class PlayerTest implements CastPlayer.Screen {
     private final TvState state = new TvState();
     private CastPlayer cast;
     private String error;
+    private String read = "";
     private Process process;
     private String pages;
     private String cookie;
@@ -90,6 +94,11 @@ public class PlayerTest implements CastPlayer.Screen {
     @Override
     public void ended() {
         cast.stop();
+    }
+
+    @Override
+    public void subtitles(List<Cue> cues) {
+        if (!cues.isEmpty()) read = String.valueOf(cues.get(0).text);
     }
 
     private void site(String... options) throws Exception {
@@ -331,8 +340,121 @@ public class PlayerTest implements CastPlayer.Screen {
         withoutSound();
         Stream stream = open("vod");
         state.opened(stream, false);
-        cast.restore(stream, 20_000);
+        cast.restore(stream, 20_000, true, new TrackChoices());
         until("paused", 15, () -> now().optString("state").equals("paused"));
         assertEquals(20_000, now().getLong("positionMs"), 500);
+    }
+
+    private Choice choice(String kind) {
+        return Choice.of(cast.choices(), kind);
+    }
+
+    private void choose(String kind, String name) {
+        for (Choice.Option option : choice(kind).options) if (option.name.equals(name)) cast.choose(kind, option.id);
+        assertEquals(name, choice(kind).nowName());
+    }
+
+    private static List<String> names(Choice choice) {
+        List<String> names = new ArrayList<>();
+        for (Choice.Option option : choice.options) names.add(option.name);
+        return names;
+    }
+
+    /** Lines of the picture that is played, 0 when there is none. */
+    private int lines() {
+        Format format = cast.player.getVideoFormat();
+        return format == null ? 0 : format.height;
+    }
+
+    @Test
+    public void subtitlesSoundAndQuality() throws Exception {
+        site();
+        play(open("choice"), false);
+        playsFor(1_000);
+        assertEquals(List.of("Off", "English", "Deutsch", "Français"), names(choice(Choice.SUBTITLES)));
+        assertEquals("Off", choice(Choice.SUBTITLES).nowName());
+        assertEquals(List.of("English", "Deutsch"), names(choice(Choice.AUDIO)));
+        assertEquals("English", choice(Choice.AUDIO).nowName());
+        assertEquals(List.of("Auto", "720p", "360p", "180p"), names(choice(Choice.QUALITY)));
+        assertEquals("Auto", choice(Choice.QUALITY).nowName());
+        assertEquals("", read);
+
+        choose(Choice.SUBTITLES, "Français");
+        until("words", 15, () -> read.startsWith("Français"));
+        choose(Choice.QUALITY, "180p");
+        until("the small picture", 40, () -> lines() == 180);
+        choose(Choice.AUDIO, "Deutsch");
+        until("the other sound", 15, () -> cast.player.getAudioFormat() != null && "de".equals(cast.player.getAudioFormat().language));
+        assertEquals("[\"Français\",\"Deutsch\",\"180p\"]", new org.json.JSONArray(List.of(on(0), on(1), on(2))).toString());
+        cast.choose(Choice.AUDIO, "no such");
+        assertEquals("Deutsch", choice(Choice.AUDIO).nowName());
+        choose(Choice.SUBTITLES, "Off");
+        assertEquals(null, error);
+    }
+
+    /** As the phone reads it. */
+    private String on(int at) {
+        return Choice.parse(now().optJSONArray("choices")).get(at).nowName();
+    }
+
+    @Test
+    public void aChoiceOutlivesTheLink() throws Exception {
+        site("--expires", "8");
+        withoutSound();
+        play(open("choice-live"), false);
+        playsFor(500);
+        choose(Choice.QUALITY, "180p");
+        until("asks the phone", 30, () -> !now().isNull("need"));
+        play(open("choice-live"), true);
+        assertEquals("the list stays meanwhile", "180p", choice(Choice.QUALITY).nowName());
+        playsFor(2_000);
+        assertEquals("180p", choice(Choice.QUALITY).nowName());
+        assertEquals(180, lines());
+
+        // Another stream begins as it wants to.
+        Stream other = open("choice-live");
+        play(new Stream("2", other.url, other.kind, "", other.headers, other.hosts), false);
+        playsFor(500);
+        assertEquals("Auto", choice(Choice.QUALITY).nowName());
+        assertEquals(null, error);
+    }
+
+    @Test
+    public void aChoiceIsThereAfterABreak() throws Exception {
+        site();
+        withoutSound();
+        Stream stream = open("choice");
+        play(stream, false);
+        playsFor(500);
+        choose(Choice.SUBTITLES, "Deutsch");
+        TrackChoices kept = cast.keepChoices();
+        cast.stop();
+        state.opened(stream, false);
+        cast.restore(stream, 30_000, false, kept);
+        until("words", 15, () -> read.startsWith("Deutsch 3"));
+        assertEquals("Deutsch", choice(Choice.SUBTITLES).nowName());
+    }
+
+    @Test
+    public void dashHasChoicesToo() throws Exception {
+        site();
+        withoutSound();
+        play(open("choice-dash"), false);
+        playsFor(500);
+        assertEquals(null, choice(Choice.SUBTITLES));
+        assertEquals(List.of("English", "German"), names(choice(Choice.AUDIO)));
+        assertEquals(List.of("Auto", "720p", "360p", "180p"), names(choice(Choice.QUALITY)));
+    }
+
+    /** Of a playlist that says nothing about its tracks the player always offers captions, whether there are any or not. */
+    @Test
+    public void captionsThatAreNotThereAreNotOffered() throws Exception {
+        site();
+        Stream stream = open("aes");
+        play(new Stream("1", stream.url.replace("master.m3u8", "aes/list.m3u8"), stream.kind, "", stream.headers, stream.hosts), false);
+        playsFor(3_000);
+        assertTrue(cast.player.getCurrentTracks().containsType(C.TRACK_TYPE_TEXT));
+        assertEquals(List.of(), cast.choices());
+        assertEquals("", read);
     }
 }

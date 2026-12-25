@@ -1,5 +1,6 @@
 package com.carsoreo.streamcast.link;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** What the TV is doing. The phone waits for the next change, so the TV never has to call the phone. */
@@ -12,6 +13,8 @@ public final class TvState {
     private String error = "";
     private boolean live;
     private boolean relayed;
+    private boolean away;
+    private JSONArray choices = new JSONArray();
     private long durationMs = -1;
     private long version = 1;
     private int needNumber;
@@ -22,9 +25,11 @@ public final class TvState {
 
     /** A new link, or the same stream with a fresh one. */
     public synchronized void opened(Stream stream, boolean relayed) {
+        if (!id.equals(stream.id)) choices = new JSONArray();
         id = stream.id;
         title = stream.title;
         this.relayed = relayed;
+        away = false;
         error = "";
         need = null;
         state = "loading";
@@ -33,11 +38,34 @@ public final class TvState {
 
     /** @param state "loading", "playing" or "paused" */
     public synchronized void playing(String state, boolean live, long durationMs) {
-        if (id.isEmpty() || !error.isEmpty()) return;
+        if (id.isEmpty() || !error.isEmpty() || away) return;
         if (this.state.equals(state) && this.live == live && this.durationMs == durationMs) return;
         this.state = state;
         this.live = live;
         this.durationMs = durationMs;
+        changed();
+    }
+
+    /** What the viewer can choose; with the same as before nothing changes. */
+    public synchronized void choices(JSONArray now) {
+        if (id.isEmpty() || now.toString().equals(choices.toString())) return;
+        choices = now;
+        changed();
+    }
+
+    /** The app has left the screen and keeps the stream, paused where it is. */
+    public synchronized void away() {
+        if (id.isEmpty() || away) return;
+        away = true;
+        state = "paused";
+        need = null;
+        changed();
+    }
+
+    /** A new link while nobody watches: it is for later. */
+    public synchronized void relayed(boolean relayed) {
+        if (this.relayed == relayed) return;
+        this.relayed = relayed;
         changed();
     }
 
@@ -67,7 +95,8 @@ public final class TvState {
     public synchronized void stopped() {
         state = "idle";
         id = title = error = "";
-        live = relayed = false;
+        live = relayed = away = false;
+        choices = new JSONArray();
         durationMs = -1;
         positionMs = behindMs = 0;
         need = null;
@@ -98,6 +127,6 @@ public final class TvState {
         }
         return new JSONObject().put("version", version).put("state", state).put("id", id).put("title", title).put("error", error)
                 .put("live", live).put("relayed", relayed).put("durationMs", durationMs).put("positionMs", positionMs)
-                .put("behindMs", behindMs).put("need", need == null ? JSONObject.NULL : need);
+                .put("behindMs", behindMs).put("away", away).put("choices", choices).put("need", need == null ? JSONObject.NULL : need);
     }
 }

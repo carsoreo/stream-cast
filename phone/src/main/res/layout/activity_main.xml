@@ -35,7 +35,9 @@
                 android:inputType="textUri"
                 android:maxLines="1"
                 android:paddingStart="16dp"
+                android:fadingEdgeLength="24dp"
                 android:paddingEnd="44dp"
+                android:requiresFadingEdge="horizontal"
                 android:selectAllOnFocus="true"
                 android:textColor="@color/text"
                 android:textColorHint="@color/text_quiet"
@@ -280,25 +282,48 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/remote_title"
-                style="@style/Text.Bold"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textSize="17sp" />
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/remote_status"
-                style="@style/Text"
-                android:layout_width="match_parent"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/accent_text" />
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/remote_title"
+                        style="@style/Text.Bold"
+                        android:layout_width="match_parent"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textSize="17sp" />
+
+                    <TextView
+                        android:id="@+id/remote_status"
+                        style="@style/Text"
+                        android:layout_width="match_parent"
+                        android:layout_marginTop="2dp"
+                        android:textColor="@color/accent_text" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/remote_options"
+                    style="@style/Icon"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@string/options"
+                    android:src="@drawable/ic_options"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <SeekBar
                 android:id="@+id/remote_seek"
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
+                android:paddingHorizontal="8dp"
                 android:progressTint="@color/accent_text"
                 android:thumbTint="@color/text"
                 android:visibility="gone" />

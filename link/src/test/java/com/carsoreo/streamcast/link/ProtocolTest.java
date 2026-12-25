@@ -30,6 +30,7 @@ public class ProtocolTest {
     private final TvState state = new TvState();
     private final Pairing pairing = new Pairing(new PairingTest.Memory());
     private volatile String code;
+    private volatile boolean onScreen = true, opens;
     private TvServer server;
     private String address;
 
@@ -37,14 +38,28 @@ public class ProtocolTest {
     public void start() throws Exception {
         server = new TvServer(new InetSocketAddress("127.0.0.1", 0), "tv1", "Living room", pairing, state, new TvServer.Tv() {
             @Override
-            public void play(Stream stream, boolean again, boolean relayed) {
+            public boolean play(Stream stream, boolean again, boolean relayed) {
+                if (!onScreen && !opens) return false;
                 calls.add("play " + stream.title + " " + again + " " + stream.headers.get("Referer"));
                 state.opened(stream, relayed);
+                return true;
             }
 
             @Override
-            public void command(String what, long ms) {
+            public boolean command(String what, long ms) {
                 calls.add(what + " " + ms);
+                return onScreen;
+            }
+
+            @Override
+            public boolean choose(String kind, String id) {
+                calls.add(kind + " " + id);
+                return onScreen;
+            }
+
+            @Override
+            public boolean onScreen() {
+                return onScreen;
             }
 
             @Override
@@ -85,6 +100,7 @@ public class ProtocolTest {
             TvLink stranger = new TvLink(address, token);
             assertEquals("pair", refused(() -> stranger.play(stream("1"), false, false)));
             assertEquals("pair", refused(() -> stranger.command("stop", 0)));
+            assertEquals("pair", refused(() -> stranger.choose(Choice.AUDIO, "en")));
             assertEquals("pair", refused(() -> stranger.state(0, 0)));
             assertFalse(stranger.hello().getBoolean("paired"));
         }
@@ -100,6 +116,69 @@ public class ProtocolTest {
         phone.command("seek", 5_000);
         assertEquals(List.of("play Títle false https://page.example/", "seek 5000"), calls);
         assertEquals(400, status(() -> phone.command("reboot", 0)));
+    }
+
+    @Test
+    public void nobodyPairsWithATvThatShowsNothing() throws Exception {
+        onScreen = false;
+        opens = true;
+        TvLink stranger = new TvLink(address, null);
+        assertEquals("closed", refused(stranger::startPairing));
+        assertNull(code);
+        assertNull(pairing.code(System.currentTimeMillis()));
+        assertEquals("code", refused(() -> stranger.pair("0000")));
+        assertEquals("tv1", stranger.hello().getString("id"));
+        assertEquals("pair", refused(() -> stranger.play(stream("1"), false, false)));
+        assertEquals(List.of(), calls);
+    }
+
+    @Test
+    public void aTvThatDoesNotOpenByItselfSaysSo() throws Exception {
+        TvLink phone = paired();
+        onScreen = false;
+        assertEquals("closed", refused(() -> phone.play(stream("1"), false, false)));
+        assertEquals("closed", refused(() -> phone.command("resume", 0)));
+        opens = true;
+        phone.play(stream("1"), false, false);
+        assertEquals("loading", phone.state(0, 0).getString("state"));
+    }
+
+    @Test
+    public void choices() throws Exception {
+        TvLink phone = paired();
+        phone.play(stream("1"), false, false);
+        assertEquals(List.of(), Choice.parse(phone.state(0, 0).getJSONArray("choices")));
+        state.choices(Choice.toJson(List.of(new Choice(Choice.SUBTITLES, List.of(new Choice.Option(Choice.OFF, "Off"), new Choice.Option("fr", "Français")), "fr"))));
+        JSONObject now = phone.state(0, 0);
+        List<Choice> read = Choice.parse(now.getJSONArray("choices"));
+        assertEquals("Français", read.get(0).nowName());
+        state.choices(Choice.toJson(read));
+        assertEquals("the same again is no change", now.getLong("version"), phone.state(0, 0).getLong("version"));
+        phone.choose(read.get(0).kind, "fr");
+        assertEquals("subtitles fr", calls.get(1));
+        for (String[] wrong : new String[][]{{"brightness", "1"}, {"audio", ""}, {"audio", "x".repeat(400)}}) assertEquals(400, status(() -> phone.choose(wrong[0], wrong[1])));
+        phone.play(stream("1"), true, false);
+        assertEquals("a new link has the same", 1, phone.state(0, 0).getJSONArray("choices").length());
+        phone.play(stream("2"), false, false);
+        assertEquals("another stream has not", 0, phone.state(0, 0).getJSONArray("choices").length());
+    }
+
+    @Test
+    public void theAppWasLeft() throws Exception {
+        TvLink phone = paired();
+        state.away();
+        assertFalse("nothing was on", phone.state(0, 0).getBoolean("away"));
+        phone.play(stream("1"), false, false);
+        state.playing("playing", false, 60_000);
+        state.needLink(403, 1_000);
+        state.away();
+        state.playing("loading", false, 60_000);          // the last word of a player that is being closed
+        JSONObject now = phone.state(0, 0);
+        assertTrue(now.getBoolean("away"));
+        assertEquals("paused", now.getString("state"));
+        assertTrue(now.isNull("need"));
+        phone.play(stream("1"), false, false);
+        assertFalse(phone.state(0, 0).getBoolean("away"));
     }
 
     @Test

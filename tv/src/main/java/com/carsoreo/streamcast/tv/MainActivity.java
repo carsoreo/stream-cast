@@ -1,10 +1,14 @@
 package com.carsoreo.streamcast.tv;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.SurfaceView;
@@ -17,61 +21,50 @@ import android.widget.TextView;
 import androidx.media3.common.C;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
-import androidx.media3.common.text.CueGroup;
+import androidx.media3.common.text.Cue;
 import androidx.media3.common.util.Log;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.SubtitleView;
 
-import com.carsoreo.streamcast.link.Pairing;
-import com.carsoreo.streamcast.link.PrivateAddress;
+import com.carsoreo.streamcast.link.Choice;
 import com.carsoreo.streamcast.link.Stream;
-import com.carsoreo.streamcast.link.TvServer;
 import com.carsoreo.streamcast.link.TvState;
 
-import java.io.IOException;
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.NetworkInterface;
-import java.net.SocketException;
-import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
-/** Waits for the phone and shows what it sends. The TV can be reached for as long as this is on the screen. */
-public final class MainActivity extends Activity implements TvServer.Tv, CastPlayer.Screen {
+/** Waits for the phone and shows what it sends; the {@link Reception} has the line to it. */
+public final class MainActivity extends Activity implements Reception.Screen, CastPlayer.Screen {
 
     private static final int OVERLAY_MS = 4_000;
     private static final int ERROR_MS = 12_000;
     private static final int STEP_MS = 10_000;
-    private static final int NETWORK_MS = 5_000;
-    /** Under the screensaver the phone would not find the TV, and finding a stream takes a while. */
+    /** Under the screensaver the phone would not find the TV, and finding a stream takes a while. Not needed when the app opens by itself. */
     private static final int READY_MS = 30 * 60_000;
     private static final int SURE_MS = 5_000;
     /** Whoever presses OK just when a stream ends does not mean the button that appears. */
     private static final int CALM_MS = 2_000;
     private static final int NO_SOUND_MS = 10_000;
-    private static final long KEEP_MS = 2 * 3_600_000L;
+    /** A panel that somebody has forgotten. */
+    private static final int CHOOSE_MS = 30_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final TvState state = new TvState();
     private Store store;
-    private Pairing pairing;
-    private Announcer announcer;
-    private TvServer server;
+    private Reception reception;
+    private TvState state;
     private CastPlayer cast;
     private String title = "";
-    private String address;
     private boolean watching;
     private boolean sure;
     private Stream stream;
     private boolean relayed;
-    /** Where the stream was when the app left the screen, and when that was; 0 when nothing was on. */
-    private long place, leftAt;
-    private long readyAt, noSoundAt;
+    private long readyAt, calmUntil, noSoundAt;
 
-    private View frame, idle, overlay, codePanel;
-    private TextView message, code, forget, status, toLive;
+    private View frame, idle, overlay, codePanel, opens, forgetButton;
+    private TextView message, code, forget, opensNow, status, toLive, toChoices;
     private ProgressBar progress;
+    private SubtitleView subtitles;
+    private ChoicePanel choices;
 
     private final Runnable hideOverlay = () -> overlay.setVisibility(View.GONE);
     private final Runnable hideCode = () -> showCode(null);
@@ -80,7 +73,7 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         error = null;
         update();
     };
-    private final Runnable connect = this::connect;
+    private final Runnable hideChoices = () -> choices.hide();
     private final Runnable unsure = () -> sure(false);
     private String error;
 
@@ -98,11 +91,18 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         forget = findViewById(R.id.forget);
         status = findViewById(R.id.status);
         toLive = findViewById(R.id.to_live);
+        toChoices = findViewById(R.id.to_choices);
+        opens = findViewById(R.id.opens);
+        opensNow = findViewById(R.id.opens_now);
+        subtitles = findViewById(R.id.subtitles);
+        choices = new ChoicePanel(findViewById(R.id.choices), (kind, id) -> cast.choose(kind, id));
         progress = findViewById(R.id.progress);
         store = new Store(this);
-        pairing = new Pairing(store);
-        announcer = new Announcer(this);
-        forget.setOnClickListener(v -> forget());
+        reception = Reception.of(this);
+        state = reception.state;
+        forgetButton = findViewById(R.id.forget_button);
+        forgetButton.setOnClickListener(v -> forget());
+        opens.setOnClickListener(v -> switchOpens());
         ((TextView) findViewById(R.id.tv_name)).setText(Store.name(this));
     }
 
@@ -112,7 +112,6 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         cast = new CastPlayer(this, state, this);
         cast.player.setVideoSurfaceView((SurfaceView) findViewById(R.id.video));
         AspectRatioFrameLayout shape = findViewById(R.id.frame);
-        SubtitleView subtitles = findViewById(R.id.subtitles);
         subtitles.setCues(null);          // those of the time before
         subtitles.setUserDefaultStyle();
         subtitles.setUserDefaultTextSize();
@@ -120,11 +119,6 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
             @Override
             public void onVideoSizeChanged(VideoSize size) {
                 if (size.height > 0) shape.setAspectRatio(size.width * size.pixelWidthHeightRatio / size.height);
-            }
-
-            @Override
-            public void onCues(CueGroup cues) {
-                subtitles.setCues(cues.cues);
             }
 
             /** Also when another app has taken the sound. */
@@ -135,19 +129,14 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
                 showOverlay();
             }
         });
-        connect();
+        WaitService.update(this);          // perhaps it was allowed in the settings just now
         ready();
-        if (leftAt != 0) {
-            boolean soon = SystemClock.elapsedRealtime() - leftAt < KEEP_MS;
-            leftAt = 0;
-            if (soon) {
-                state.opened(stream, relayed);
-                watching = true;
-                cast.restore(stream, place);
-                showOverlay();
-            } else {
-                state.stopped();
-            }
+        Reception.Kept kept = reception.enter(this);
+        if (kept != null) {
+            state.opened(kept.stream, kept.relayed);
+            begin(kept.stream, kept.relayed);
+            cast.restore(kept.stream, kept.place, kept.paused, kept.choices);
+            showOverlay();
         }
         update();
     }
@@ -155,127 +144,79 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     @Override
     protected void onStop() {
         super.onStop();
-        if (watching && !isFinishing()) {
-            leftAt = SystemClock.elapsedRealtime();
-            place = cast.place();
-        } else {
-            state.stopped();
-        }
+        Reception.Kept kept = watching && !isFinishing() ? new Reception.Kept(stream, relayed, cast.place(), true, cast.keepChoices()) : null;
         sure(false);
         error = null;
         handler.removeCallbacksAndMessages(null);
-        announcer.stop();
-        if (server != null) server.close();
-        server = null;
-        address = null;
-        pairing.cancel();
         codePanel.setVisibility(View.GONE);
+        choices.hide();
         watching = false;
         cast.release();
+        cast = null;
+        reception.leave(this, kept);
     }
 
-    /** Looks at the network every few seconds: after standby the Wi-Fi comes later than the picture. */
-    private void connect() {
-        handler.postDelayed(connect, NETWORK_MS);
-        String now = ownAddress();
-        if (server == null) {
-            try {
-                server = open(TvServer.PORT);
-            } catch (IOException e) {
-                try {
-                    server = open(0);          // the usual port is taken; the phone hears of the other one by mDNS
-                } catch (IOException e2) {
-                    return;
-                }
-            }
-        }
-        if (now != null && !now.equals(address)) {
-            announcer.stop();
-            announcer = new Announcer(this);
-            announcer.start(Store.name(this), server.port());
-        }
-        address = now;
-        ((TextView) findViewById(R.id.tv_address)).setText(now == null ? getString(R.string.no_network)
-                : getString(R.string.ready) + "  ·  " + now + (server.port() == TvServer.PORT ? "" : ":" + server.port()));
-    }
-
-    private TvServer open(int port) throws IOException {
-        return new TvServer(new InetSocketAddress(port), store.id(), Store.name(this), pairing, state, this);
-    }
-
-    private static String ownAddress() {
-        try {
-            for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!network.isUp() || network.isLoopback()) continue;
-                for (InetAddress address : Collections.list(network.getInetAddresses())) {
-                    if (address instanceof Inet4Address && PrivateAddress.ok(address)) return address.getHostAddress();
-                }
-            }
-        } catch (SocketException e) {
-            // No network is one of the answers.
-        }
-        return null;
-    }
-
-    // From the phone, in the server's threads
+    // From the phone
 
     @Override
     public void play(Stream stream, boolean again, boolean relayed) {
-        runOnUiThread(() -> {
-            // Meanwhile somebody may have pressed Back.
-            if (server == null || again && !state.plays(stream.id)) return;
-            state.opened(stream, relayed);
-            this.stream = stream;
-            this.relayed = relayed;
-            title = stream.title;
-            watching = true;
-            error = null;
-            noSoundAt = 0;
-            sure(false);
-            cast.play(stream, again);
-            if (!again) showOverlay();
-        });
+        if (again && !state.plays(stream.id)) return;          // meanwhile somebody may have pressed Back
+        state.opened(stream, relayed);
+        begin(stream, relayed);
+        if (!again) choices.hide();
+        cast.play(stream, again);
+        if (!again) showOverlay();
+    }
+
+    private void begin(Stream stream, boolean relayed) {
+        this.stream = stream;
+        this.relayed = relayed;
+        title = stream.title;
+        watching = true;
+        error = null;
+        noSoundAt = 0;
+        sure(false);
     }
 
     @Override
     public void command(String what, long ms) {
-        runOnUiThread(() -> {
-            if (server == null) return;
-            switch (what) {
-                case "pause":
-                    cast.pause();
-                    break;
-                case "resume":
-                    cast.resume();
-                    break;
-                case "stop":
-                    leave();
-                    return;
-                case "live":
-                    cast.toLive();
-                    break;
-                case "seek":
-                    cast.seek(ms);
-                    break;
-                default:
-                    cast.noLink();
-                    return;
-            }
-            showOverlay();
-        });
+        switch (what) {
+            case "pause":
+                cast.pause();
+                break;
+            case "resume":
+                cast.resume();
+                break;
+            case "stop":
+                leave();
+                return;
+            case "live":
+                cast.toLive();
+                break;
+            case "seek":
+                cast.seek(ms);
+                break;
+            default:
+                cast.noLink();
+                return;
+        }
+        if (watching) showOverlay();
+    }
+
+    @Override
+    public void choose(String kind, String id) {
+        cast.choose(kind, id);
     }
 
     @Override
     public void showCode(String shown) {
-        runOnUiThread(() -> {
-            handler.removeCallbacks(hideCode);
-            if (shown != null && server != null) {
-                code.setText(shown);
-                handler.postDelayed(hideCode, 120_000);
-            }
-            codePanel.setVisibility(shown != null && server != null ? View.VISIBLE : View.GONE);
-            update();
-        });
+        handler.removeCallbacks(hideCode);
+        if (shown != null) {
+            code.setText(shown);
+            handler.postDelayed(hideCode, 120_000);
+        }
+        codePanel.setVisibility(shown != null ? View.VISIBLE : View.GONE);
+        update();
     }
 
     // On the screen
@@ -285,11 +226,18 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         leave();
     }
 
+    @Override
+    public void subtitles(List<Cue> cues) {
+        subtitles.setCues(cues);
+    }
+
     private void leave() {
         watching = false;
         error = null;
+        choices.hide();
         cast.stop();
         ready();
+        calm();
         update();
     }
 
@@ -300,9 +248,25 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     }
 
     private void forget() {
-        if (SystemClock.elapsedRealtime() - readyAt < CALM_MS) return;
-        if (sure) pairing.forgetAll();
+        if (SystemClock.elapsedRealtime() < calmUntil) return;
+        if (sure) reception.pairing.forgetAll();
         sure(!sure);
+        update();
+    }
+
+    /** Without the permission it leads to the settings; {@link #onStart} looks what came of it. */
+    private void switchOpens() {
+        if (SystemClock.elapsedRealtime() < calmUntil) return;
+        boolean on = !WaitService.on(this);
+        store.opens(on);
+        WaitService.update(this);
+        if (on && !WaitService.allowed(this)) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException | SecurityException e) {
+                error(getString(R.string.error_overlay));
+            }
+        }
         update();
     }
 
@@ -315,15 +279,26 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
 
     @Override
     public void failed(int text, Object... values) {
-        error = getString(text, values);
+        error(getString(text, values));
         watching = false;
+        choices.hide();
         state.failed(error);
         ready();
+        calm();
+    }
+
+    private void calm() {
+        calmUntil = SystemClock.elapsedRealtime() + CALM_MS;
+    }
+
+    private void error(String text) {
+        error = text;
         handler.removeCallbacks(hideError);
         handler.postDelayed(hideError, ERROR_MS);
     }
 
     private void showOverlay() {
+        if (choices.visible()) return;
         overlay.setVisibility(View.VISIBLE);
         handler.removeCallbacks(hideOverlay);
         if (cast.player.getPlayWhenReady()) handler.postDelayed(hideOverlay, OVERLAY_MS);
@@ -332,7 +307,7 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
 
     @Override
     public void update() {
-        if (server == null && !watching && cast == null) return;
+        if (cast == null) return;
         boolean asking = codePanel.getVisibility() == View.VISIBLE;
         idle.setVisibility(watching || asking ? View.GONE : View.VISIBLE);
         FrameLayout.LayoutParams place = (FrameLayout.LayoutParams) codePanel.getLayoutParams();
@@ -344,11 +319,19 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         frame.setVisibility(watching ? View.VISIBLE : View.GONE);
         if (!watching) {
             overlay.setVisibility(View.GONE);
-            boolean paired = pairing.paired();
-            forget.setVisibility(paired ? View.VISIBLE : View.GONE);
+            String address = reception.address();
+            ((TextView) findViewById(R.id.tv_address)).setText(address == null ? getString(R.string.no_network) : getString(R.string.ready) + "  ·  " + address);
+            boolean on = WaitService.on(this);
+            opensNow.setText(on ? R.string.on : R.string.off);
+            opensNow.setTextColor(getColor(on ? R.color.accent_text : R.color.text_quiet));
+            boolean paired = reception.pairing.paired();
+            if (!paired && forgetButton.isFocused()) opens.requestFocus();
+            forgetButton.setVisibility(paired ? View.VISIBLE : View.GONE);
         }
+        List<Choice> list = cast.choices();
+        choices.update(list);
         Player player = cast.player;
-        boolean waiting = (!watching || !player.getPlayWhenReady()) && SystemClock.elapsedRealtime() - readyAt < READY_MS - 1_000;
+        boolean waiting = (watching ? !player.getPlayWhenReady() : asking || !reception.waits()) && SystemClock.elapsedRealtime() - readyAt < READY_MS - 1_000;
         if (watching && player.isPlaying() || waiting) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else if (!watching || !player.getPlayWhenReady()) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -373,6 +356,7 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         message.setText(text);
         message.setTextColor(getColor(bad ? R.color.error_text : R.color.text));
         if (overlay.getVisibility() == View.VISIBLE) fillOverlay(player);
+        toChoices.setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void fillOverlay(Player player) {
@@ -402,6 +386,13 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
     @Override
     public boolean onKeyDown(int key, KeyEvent event) {
         if (!watching) return super.onKeyDown(key, event);
+        if (choices.visible()) {
+            handler.removeCallbacks(hideChoices);
+            handler.postDelayed(hideChoices, CHOOSE_MS);
+            // The panel moves with the arrows by itself.
+            if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) return super.onKeyDown(key, event);
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+        }
         switch (key) {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
@@ -430,7 +421,15 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
                 cast.toLive();
                 break;
             case KeyEvent.KEYCODE_DPAD_UP:
-                break;
+            case KeyEvent.KEYCODE_CAPTIONS:
+                if (event.getRepeatCount() > 0) return true;
+                if (cast.choices().isEmpty()) break;
+                overlay.setVisibility(View.GONE);
+                choices.show(cast.choices());
+                handler.removeCallbacks(hideChoices);
+                handler.postDelayed(hideChoices, CHOOSE_MS);
+                update();
+                return true;
             case KeyEvent.KEYCODE_MEDIA_STOP:
                 leave();
                 return true;
@@ -441,12 +440,14 @@ public final class MainActivity extends Activity implements TvServer.Tv, CastPla
         return true;
     }
 
-    /** First the code goes, then the overlay, then the stream, then the app. */
+    /** First the code goes, then a panel, then the overlay, then the stream, then the app. */
     @Override
     public void onBackPressed() {
         if (codePanel.getVisibility() == View.VISIBLE) {
-            pairing.dismiss(System.currentTimeMillis());
+            reception.pairing.dismiss(System.currentTimeMillis());
             showCode(null);
+        } else if (choices.visible()) {
+            choices.back();
         } else if (watching && overlay.getVisibility() == View.VISIBLE && cast.player.getPlayWhenReady()) overlay.setVisibility(View.GONE);
         else if (watching) leave();
         else super.onBackPressed();
