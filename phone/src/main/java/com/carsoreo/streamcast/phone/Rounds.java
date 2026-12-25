@@ -68,6 +68,8 @@ final class Rounds {
     static final long BYTES_A_SPELL = 200L << 20, BYTES_OF_MOBILE_DATA = 40L << 20;
     /** So long nobody asks again whether something plays. */
     static final int PLAYS_MS = 5 * 60_000;
+    /** The same for the other pages with the same thing, as long as the first plays. */
+    static final int OTHERS_MS = 15 * 60_000;
     /** Or whether a saved page has other links. */
     static final int PAGE_MS = 10 * 60_000;
     /** Or whether something has begun where nothing was. */
@@ -249,7 +251,9 @@ final class Rounds {
         });
         for (Saved.Page page : saved.pages) if (sources.stream().noneMatch(source -> source.page.equals(page.url))) sources.add(new Source(page.url));
         for (Source source : sources) if (source.scan != null) source.scan.resume();
-        for (OnNow.Way way : onNow.ways()) if (now - way.seen > PLAYS_MS) again(way);
+        List<OnNow.Entry> entries = onNow.entries(now);
+        for (OnNow.Entry entry : entries) if (now - entry.seen() > PLAYS_MS) again(entry.ways.get(0));
+        for (OnNow.Entry entry : entries) for (OnNow.Way way : entry.ways) if (now - way.seen > OTHERS_MS) again(way);
         for (Source source : sources) if (!source.busy && now - source.at > PAGE_MS) look(source);
         next();
         listener.changed();
@@ -446,7 +450,7 @@ final class Rounds {
 
     private boolean isKnown(Job job) {
         Known one = known.get(job.url);
-        return !job.anew && one != null && phone.now() - one.at < (one.item != null ? PLAYS_MS : NOTHING_MS);
+        return !job.anew && one != null && phone.now() - one.at < (one.item != null ? OTHERS_MS : NOTHING_MS);
     }
 
     /** The stream itself, without its page. */

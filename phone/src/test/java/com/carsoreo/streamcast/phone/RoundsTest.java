@@ -230,6 +230,22 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
     }
 
     @Test
+    public void ofSeveralPagesWithTheSameThingOneIsEnough() {
+        all("one.example/a=Ash - Birch", "one.example/b=Birch vs Ash", "one.example/c=Cedar - Elm");
+        plays("one.example/a");
+        plays("one.example/b");
+        plays("one.example/c");
+        assertEquals("Ash - Birch2 Cedar - Elm1", list());
+        wait(Rounds.PLAYS_MS + 15_000);
+        assertEquals(2, asked.size());
+        assertTrue(asked.containsKey("one.example/c"));
+        for (Consumer<Boolean> one : new ArrayList<>(asked.values())) one.accept(true);
+        asked.clear();
+        wait(15_000);
+        assertEquals(0, asked.size());
+    }
+
+    @Test
     public void aSecondRoundOnlyOpensWhatIsDue() {
         all("one.example/a=A", "one.example/b=B");
         nothing("one.example/a", "one.example/a1=Further on");
