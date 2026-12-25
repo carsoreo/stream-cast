@@ -64,6 +64,7 @@ public class ReceptionTest implements Reception.Screen {
         phone = new TvLink(address, stranger.pair(code));
         idle();
         assertNull("the code is gone", code);
+        while (shadowOf(app).getNextStartedService() != null) { }          // on the screen it looks for the service
     }
 
     @After
@@ -208,6 +209,20 @@ public class ReceptionTest implements Reception.Screen {
         new StartReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
         assertNull("not switched on", shadowOf(app).getNextStartedService());
         assertNull(opened());
+    }
+
+    @Test
+    public void thePermissionComesWhileTheAppIsOpen() {
+        ShadowSettings.setCanDrawOverlays(false);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        assertNull(shadowOf(app).getNextStartedService());
+        ShadowSettings.setCanDrawOverlays(true);          // with adb: the app hears nothing of it
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        assertEquals(WaitService.class.getName(), shadowOf(app).getNextStartedService().getComponent().getClassName());
+        reception.wait(true);
+        while (shadowOf(app).getNextStartedService() != null) { }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        assertNull("it is there", shadowOf(app).getNextStartedService());
     }
 
     @Test

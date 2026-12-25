@@ -58,6 +58,8 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
     private boolean sure;
     private Stream stream;
     private boolean relayed;
+    /** Not behind a launcher that has come, but has not sent it away yet. */
+    private boolean front;
     private long readyAt, calmUntil, noSoundAt;
 
     private View frame, cover, idle, overlay, codePanel, opens, forgetButton;
@@ -156,8 +158,27 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        front = true;
+    }
+
+    /** {@link #onStop} may come seconds later: too late for one that ends, for the phone may cast again meanwhile. */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        front = false;
+        if (isFinishing()) left();
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        left();
+    }
+
+    private void left() {
+        if (cast == null) return;
         Reception.Kept kept = watching && !isFinishing() ? new Reception.Kept(stream, relayed, cast.place(), true, cast.keepChoices()) : null;
         sure(false);
         error = null;
@@ -183,7 +204,9 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
             subtitles.setCues(null);
         }
         cast.play(stream, again);
-        if (!again) showOverlay();
+        if (again) return;
+        showOverlay();
+        if (!front && reception.waits() && WaitService.allowed(this)) startActivity(new Intent(this, MainActivity.class));
     }
 
     private void begin(Stream stream, boolean relayed) {
@@ -408,12 +431,20 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
 
     // The TV remote
 
+    /** Also those that a long list takes for itself. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (watching && choices.visible()) {
+            handler.removeCallbacks(hideChoices);
+            handler.postDelayed(hideChoices, CHOOSE_MS);
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override
     public boolean onKeyDown(int key, KeyEvent event) {
         if (!watching) return super.onKeyDown(key, event);
         if (choices.visible()) {
-            handler.removeCallbacks(hideChoices);
-            handler.postDelayed(hideChoices, CHOOSE_MS);
             // The panel moves with the arrows by itself.
             if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) return super.onKeyDown(key, event);
             if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) return true;

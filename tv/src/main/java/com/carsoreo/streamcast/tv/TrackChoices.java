@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** What can be chosen about a stream, and what was. Outlives a new link, whose tracks are others to the player. */
@@ -40,7 +41,7 @@ final class TrackChoices {
             this.group = group.getMediaTrackGroup();
             this.tracks = tracks;
             format = group.getTrackFormat(tracks.get(0));
-            boolean on = false;
+            boolean on = group.getType() == C.TRACK_TYPE_AUDIO && group.isSelected();
             for (int track : tracks) on |= group.isTrackSelected(track);
             selected = on;
         }
@@ -64,6 +65,7 @@ final class TrackChoices {
             List<Integer> plays = new ArrayList<>();
             for (int i = 0; i < group.length; i++) if (group.isTrackSupported(i)) plays.add(i);
             if (plays.isEmpty()) continue;
+            if (group.getType() == C.TRACK_TYPE_AUDIO) plays = best(group, plays);
             Format format = group.getTrackFormat(plays.get(0));
             switch (group.getType()) {
                 case C.TRACK_TYPE_AUDIO:
@@ -89,6 +91,18 @@ final class TrackChoices {
         audio = told(audio);
         subtitles = told(subtitles);
         quality = told(quality);
+    }
+
+    /** One name may stand for a sound in stereo and in 5.1: the one with the most channels. The player can only change among those of one kind. */
+    private static List<Integer> best(Tracks.Group group, List<Integer> plays) {
+        Format best = group.getTrackFormat(plays.get(0));
+        for (int i : plays) if (group.getTrackFormat(i).channelCount > best.channelCount) best = group.getTrackFormat(i);
+        List<Integer> same = new ArrayList<>();
+        for (int i : plays) {
+            Format format = group.getTrackFormat(i);
+            if (format.channelCount == best.channelCount && Objects.equals(format.sampleMimeType, best.sampleMimeType)) same.add(i);
+        }
+        return same;
     }
 
     private static String id(Format format) {

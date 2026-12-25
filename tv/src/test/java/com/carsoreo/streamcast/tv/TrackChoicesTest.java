@@ -61,6 +61,16 @@ public class TrackChoicesTest {
         assertEquals(List.of("English", "English  ·  Audio description"), names(Choice.AUDIO, group(audio("en").build()), group(audio("en").setRoleFlags(C.ROLE_FLAG_DESCRIBES_VIDEO).build())));
     }
 
+    /** What a playlist calls by one name is one group to the player, also in several formats. */
+    @Test
+    public void oneSoundInStereoAndSurround() {
+        Format stereo = audio("en").build(), surround = audio("en").setSampleMimeType(MimeTypes.AUDIO_AC3).setChannelCount(6).build();
+        assertEquals(List.of("English", "French"), names(Choice.AUDIO, group(stereo, surround), group(audio("fr").build())));
+        assertTrue(choices.choose(Choice.AUDIO, choices.list().get(0).options.get(0).id));
+        TrackSelectionParameters now = choices.apply(new TrackSelectionParameters.Builder(RuntimeEnvironment.getApplication()).build());
+        assertEquals("only the one with the most channels", List.of(1), now.overrides.values().iterator().next().trackIndices);
+    }
+
     @Test
     public void quality() {
         assertEquals("cinema format, best first", List.of("Auto", "1080p", "720p60", "480p"),

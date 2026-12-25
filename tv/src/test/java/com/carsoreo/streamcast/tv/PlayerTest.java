@@ -26,6 +26,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.shadows.ShadowSystemClock;
 
 import java.io.BufferedReader;
@@ -69,6 +70,7 @@ public class PlayerTest implements CastPlayer.Screen {
 
     @Before
     public void player() {
+        ShadowChoreographer.setPaused(true);          // else every frame that the player asks for moves the clock on, and a minute is over in seconds
         Context context = RuntimeEnvironment.getApplication();
         ExoPlayer player = new ExoPlayer.Builder(context, new CapturingRenderersFactory(context)).build();
         player.setVideoSurface(new Surface(new SurfaceTexture(1)));

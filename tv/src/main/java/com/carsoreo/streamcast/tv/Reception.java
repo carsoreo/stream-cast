@@ -199,6 +199,8 @@ final class Reception implements TvServer.Tv {
     private void look() {
         if (screen == null && !waiting) return;
         handler.removeCallbacks(look);
+        // The permission may come while the app is on the screen: from adb, or from a page of the settings that only lies over it.
+        if (screen != null && !waiting && WaitService.on(context)) WaitService.update(context);
         if (!listening) {
             try {
                 networks.registerNetworkCallback(new NetworkRequest.Builder().build(), changes);
