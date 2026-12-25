@@ -1,4 +1,4 @@
-// Asked of a page: its links, in the order of the page, each with the words that say what it is, the heading it
+// Asked of a page: its links, in the order of the page, each with the words that say what it is, the headings it
 // stands under, and when it begins.
 (function () {
   var empty = {};
@@ -74,12 +74,12 @@
   function look(doc) {
     var moments = times(doc), heading = '', above = [], within = null, inHeading = 'h1,h2,h3,h4,h5,h6';
 
-    // The nearest that is not about this link alone. The first of all is the name of the page.
-    function under(a, name) {
-      var own = a.closest(inHeading), level = own ? +own.tagName[1] : 8;
+    // Those that are not about this link alone, the nearest first. The first of all is the name of the page.
+    function over(a, name) {
+      var own = a.closest(inHeading), level = own ? +own.tagName[1] : 8, all = [];
       if (level > 7 && !(within && within.contains(a))) level--;          // that of another table
-      while (--level > 1) if (above[level] && name !== above[level] && above[level] !== document.title.trim()) return above[level].slice(0, 100);
-      return '';
+      while (--level > 1) if (above[level] && name !== above[level] && above[level] !== document.title.trim()) all.push(above[level].slice(0, 100));
+      return all;
     }
 
     doc.querySelectorAll(inHeading + ',caption,summary,a[href],iframe').forEach(function (e) {
@@ -105,7 +105,7 @@
         name = !saysNothing(label) ? label : around(e);
         if (!name) name = heading && !e.closest('h1,h2,h3,h4,h5,h6') ? heading + (own ? ' · ' + own : '') : own;
       }
-      answer.push({url: e.href, name: name.slice(0, 300), heading: under(e, name), starts: starts(e, moments), menu: !!e.closest(inMenu)});
+      answer.push({url: e.href, name: name.slice(0, 300), headings: over(e, name), starts: starts(e, moments), menu: !!e.closest(inMenu)});
     });
   }
 

@@ -3,12 +3,15 @@ package com.carsoreo.streamcast.link;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** What the words of a link say about what plays there. Knows no names, only how such words are put together. */
 public final class Title {
@@ -35,13 +38,17 @@ public final class Title {
     /** The same names with one of these are another event, or the same one at another time. */
     private static final Pattern SETS_APART = Pattern.compile("w|women|womens|woman|ladies|girls|female|frauen|damen|femenino|femenina|femenil|feminin|feminine|feminines|feminino|femminile|donne|vrouwen|dames"
             + "|u\\d{1,2}|\\d{1,2}u|under|youth|junior|juniors|juvenil|jugend|academy|reserve|reserves|ii|iii|b|amateur|amateurs|legends|esports?|efootball|virtual|simulated|futsal|beach|table|wheelchair|3x3"
-            + "|highlights?|replays?|rerun|repeat|classics?|recap|preview|pregame|postgame|press|training|warmup|trailer|singles|doubles|mixed|commentary|audio");
-    /** Those that have the same clubs, schools or countries. */
-    private static final Pattern SPORT = Pattern.compile("football|futbol|futebol|fussball|fußball|calcio|voetbal|soccer|basketball|basket|baloncesto|basquete|baseball|beisbol|softball|hockey|handball|balonmano"
-            + "|volleyball|voleibol|rugby|cricket|tennis|tenis|badminton|lacrosse|netball|polo|wrestling");
+            + "|highlights?|replays?|rerun|repeat|classics?|recap|preview|pregame|postgame|press|training|warmup|trailer|singles|doubles|mixed|commentary|audio"
+            + "|sevens|7s|studio|draw|interviews?|reaction|analysis|watchalong|fanzone|ceremony");
+    /** "Group C", "Serie B": the letter is a name there. */
+    private static final Pattern LETTER = Pattern.compile("(?i)(?<!\\p{L})(?:group|pool|gruppe|grupo|groupe|gruppo|poule|serie|league|liga|division|conference)\\s+([a-z])(?![\\p{L}\\p{N}'’])");
+    /** What a club may have in front of its name or behind it on one page, and not on another. */
+    private static final Set<String> CLUB = Set.of("fc", "cf", "afc", "cfc", "sc", "ac", "sv", "fk", "sk", "bk", "nk", "cd", "ud", "rc", "ssc", "hc", "bc", "kk", "vfb", "vfl", "tsv");
     private static final Pattern TIME = Pattern.compile("(?i)(?<![\\d:.])([01]?\\d|2[0-3])[:.]([0-5]\\d)(?![\\d:.])(?:\\s*([ap])\\.?m\\b\\.?)?(?:\\s*(?:cet|cest|gmt|utc|bst|est|edt|cst|cdt|pst|pdt|et|uk)\\b)?");
     private static final Pattern AGAINST = Pattern.compile("(?i)\\s(?:vs?\\.?|versus|@)\\s|\\s(?-i:x)\\s");
     private static final Pattern DASH = Pattern.compile("\\s[-–—]\\s");
+    /** Two sides, or a place, or one name: "Lakers at Celtics" and "Live at Wembley", "Lakers-Celtics" and "Saint-Germain". */
+    private static final Pattern AT = Pattern.compile("(?<=\\S)\\sat\\s(?=\\S)"), TIGHT = Pattern.compile("(?<=[\\p{L}\\p{N}.)])(?:[-–—]\\s?|\\s[-–—])(?=[\\p{L}\\p{N}])");
     private static final Pattern BEFORE_NAMES = Pattern.compile("(?i)^(?:[^\\p{L}\\p{N}]+|(?:watch(?: live)?|live ?stream(?:ing)?(?: of)?|live(?=\\s*[:|\\-–—·]))(?![\\p{L}\\p{N}])[\\s:|\\-–—·]*)|^(?-i:LIVE)\\s+(?=.*(?-i:\\p{Ll}))");
     private static final Pattern AFTER_NAMES = Pattern.compile("(?i)[\\s:|,\\-–—·(\\[]+(?:live|streams?|streaming|online|free|f?hd|uhd|sd|[48]k|\\d{3,4}p|now|here|watch|(?:link|server|source|mirror|stream) ?#?\\d{1,2})[)\\]\\s]*$");
     private static final Pattern QUALITY = Pattern.compile("(?i)[\\s|,\\-–—·(\\[]+(?:f?hd|uhd|[48]k|\\d{3,4}p)[)\\]\\s]*$");
@@ -50,55 +57,100 @@ public final class Title {
     /** The title of a page may be as long as it likes; two links together are shorter than this. */
     private static final int LONGEST = 300;
     private static final int ENOUGH_WORDS = 3;
+    /** Names of so few letters are short for many things. Without small signs for the vowels, as in Hebrew, or with signs for whole syllables, two are as many as four. */
+    private static final int BRIEF = 3;
 
     /** To show: without the time and the "Watch" around the names of a match. */
     public final String text;
-    /** The league in "League: North vs South", or empty. */
+    /** The league in "League: North vs South" or "North vs South | League", or empty. */
     public final String topic;
-    /** All that stands before the names, also when it is too long to be a topic. */
-    final String before;
+    /** All that stands around the names and says what they belong to, also when it is too long to be a topic. */
+    final String around;
     /** Two against each other. A dash alone may also stand between a film and its second name, so there it takes a time as well. */
     public final boolean match;
     /** The two sides as they are written, or empty. */
     public final List<String> teams;
     /** When it begins, in minutes of the day, where it was written next to a match; else -1. */
     final int time;
-    /** Of the two sides in either order, or of the whole. */
-    private final String key;
-    /** It names one thing: two sides, or words enough. */
-    private final boolean says;
-    private final boolean sides;
+    /** There are two sides. */
+    final boolean certain;
+    /** There are when it is about sport. */
+    final boolean at;
     /** What stands behind the names: "Court 2", "Highlights". */
-    final Set<String> behind;
+    final String behind;
+    /** The two names in the order of the alphabet, also when it is not certain that there are two; else empty. */
+    private final String sides;
+    /** What is left out of a side: "fc" by "barcelona". */
+    private final Map<String, String> clubs;
+    /** All words. */
+    private final String plain;
+    /** What {@link #key} was in version 1.2; favorites are still known by it. */
+    private final String formerKey;
 
-    private Title(String text, String before, boolean match, int time, Collection<String> names, List<String> teams, Set<String> behind) {
+    /** Of what is no match, or may be none. @param maybe the sides it would have, or null */
+    private Title(String text, Title maybe) {
         this.text = text;
-        this.before = before;
-        topic = isTopic(before) ? before : "";
+        topic = around = behind = "";
+        match = certain = false;
+        time = -1;
+        at = maybe != null && maybe.at;
+        teams = at ? maybe.teams : List.of();
+        sides = maybe == null ? "" : maybe.sides;
+        clubs = maybe == null ? Map.of() : maybe.clubs;
+        plain = formerKey = String.join(" ", words(text));
+    }
+
+    private Title(String text, String topic, String around, boolean match, int time, String left, String right, boolean at, String behind, String formerKey) {
+        this.text = text;
+        this.topic = isTopic(topic) ? topic : "";
+        this.around = around;
         this.match = match;
+        certain = true;
+        this.at = at;
         this.time = time;
-        this.teams = teams;
-        sides = !teams.isEmpty();
-        key = String.join(" / ", names);
-        says = sides || telling(key).size() >= ENOUGH_WORDS;
         this.behind = behind;
+        teams = List.of(left.trim(), right.trim());
+        String[] a = club(words(left)), b = club(words(right));
+        boolean one = a[0].equals(b[0]);          // two clubs of one town
+        clubs = one ? Map.of() : Map.of(a[0], a[1], b[0], b[1]);
+        sides = one ? sides(left, right) : String.join(" / ", new TreeSet<>(List.of(a[0], b[0])));
+        plain = String.join(" ", words(text));
+        this.formerKey = formerKey != null ? formerKey : sides(left, right);
+    }
+
+    private static String sides(String left, String right) {
+        return String.join(" / ", new TreeSet<>(Set.copyOf(List.of(String.join(" ", words(left)), String.join(" ", words(right))))));
+    }
+
+    /** @return the name, and what a club has around it: "barcelona" and "fc" */
+    private static String[] club(List<String> words) {
+        int from = words.size() > 2 && words.get(0).equals("1") && CLUB.contains(words.get(1)) ? 2 : CLUB.contains(words.get(0)) ? 1 : 0, to = words.size();
+        if (to - from > 1 && CLUB.contains(words.get(to - 1))) to--;
+        String name = String.join(" ", words.subList(from, to));
+        if (telling(name).isEmpty()) return new String[]{String.join(" ", words), ""};
+        List<String> rest = new ArrayList<>(words.subList(0, from));
+        rest.addAll(words.subList(to, words.size()));
+        rest.remove("1");
+        return new String[]{name, String.join(" ", rest)};
     }
 
     public static Title of(String said) {
         String whole = said == null ? "" : said.replaceAll("[\\s\\u00a0]+", " ").trim();
         if (whole.length() > LONGEST) whole = whole.substring(0, LONGEST).trim();
-        Title pair = pair(whole);
-        if (pair != null) return pair;
+        Title sure = pair(whole, false), maybe = sure != null ? null : pair(whole, true);
+        if (sure != null) return sure;
         String before;
         do {
             before = whole;
             whole = QUALITY.matcher(whole).replaceFirst("");
         } while (!whole.equals(before));
-        return new Title(whole, "", false, -1, List.of(String.join(" ", words(whole))), List.of(), Set.of());
+        // With a time or a league next to it, "North at South" is no concert.
+        boolean match = maybe != null && maybe.at && (maybe.time >= 0 || Sport.isCompetition(maybe.around));
+        return match ? new Title(maybe.text, maybe.topic, maybe.around, true, maybe.time, maybe.teams.get(0), maybe.teams.get(1), true, maybe.behind, String.join(" ", words(whole))) : new Title(whole, maybe);
     }
 
-    /** Null when it is not two against each other. */
-    private static Title pair(String whole) {
+    /** @param loose also where two sides are only one way to read it @return null when it is not two against each other */
+    private static Title pair(String whole, boolean loose) {
         int time = -1;
         String rest = whole;
         Matcher at = TIME.matcher(whole);
@@ -113,27 +165,52 @@ public final class Title {
             before = rest;
             rest = AFTER_NAMES.matcher(BEFORE_NAMES.matcher(rest).replaceFirst("")).replaceFirst("").trim();
         }
-        Matcher between = AGAINST.matcher(rest);
-        boolean against = between.find();
-        if (!against) {
-            between = DASH.matcher(rest);
-            if (!between.find()) return null;
+        boolean strong = false;          // a dash may be a part of what stands around the names
+        Matcher between = null;
+        for (Pattern one : loose ? new Pattern[]{AT, TIGHT} : new Pattern[]{AGAINST, DASH}) {
+            between = one.matcher(rest);
+            strong = one == AGAINST || one == AT;
+            if (between.find()) break;
+            between = null;
         }
-        String left = rest.substring(0, between.start()), right = rest.substring(between.end());
+        if (between == null) return null;
+        int end = between.end();
+        String left = rest.substring(0, between.start()), right = rest.substring(end);
         if (between.find()) return null;          // three names, or two matches: nobody knows which belong together
-        int cut = lastEnd(left, against ? "\\s[-–—|·]\\s|[:|]\\s" : "\\s[|·]\\s|[:|]\\s");
-        String topic = cut < 0 ? "" : left.substring(0, cut).replaceAll("[\\s:|·\\-–—]+$", "");
+        int cut = lastEnd(left, strong ? "\\s[-–—|·]\\s|[:|]\\s" : "\\s[|·]\\s|[:|]\\s");
+        String around = cut < 0 ? "" : left.substring(0, cut).replaceAll("[\\s:|·\\-–—]+$", ""), topic = around;
         if (cut >= 0) left = left.substring(cut);
-        Matcher further = Pattern.compile(against ? "\\s?[|(\\[,]\\s?|\\s[-–—·]\\s" : "\\s?[|(\\[,]\\s?|\\s·\\s").matcher(right);
-        Set<String> behind = Set.of();
+        String text = rest.substring(Math.max(0, cut)).trim(), behind = "";
+        Matcher further = Pattern.compile(strong ? "\\s?[|(\\[,]\\s?|\\s[-–—·]\\s" : "\\s?[|(\\[,]\\s?|\\s·\\s").matcher(right);
         if (further.find()) {
-            behind = new TreeSet<>(words(right.substring(further.start())));
+            behind = right.substring(further.end()).replaceAll("[\\s)\\]]+$", "");
             right = right.substring(0, further.start());
+            if (Sport.isCompetition(behind) || onlySetsApart(behind)) {
+                // It says what they belong to: that is a topic, wherever it stands.
+                if (Sport.isCompetition(behind)) {
+                    text = rest.substring(Math.max(0, cut), end + further.start()).trim();
+                    if (!isTopic(topic)) topic = behind;
+                }
+                around = around + " " + behind;
+                behind = "";
+            }
         }
-        if (!isName(left) || !isName(right)) return null;
-        String text = rest.substring(cut < 0 ? 0 : cut).trim();
-        TreeSet<String> names = new TreeSet<>(List.of(String.join(" ", words(left)), String.join(" ", words(right))));
-        return names.size() < 2 ? null : new Title(text, topic, against || time >= 0, time, names, List.of(left.trim(), right.trim()), behind);
+        if (!isName(left) || !isName(right) || sides(left, right).indexOf('/') < 0) return null;
+        if (loose && !(isCapital(left) && isCapital(right))) return null;
+        return new Title(text, topic, around, strong || time >= 0, time, left, right, loose && strong, behind, null);
+    }
+
+    /** "Women", "U19 Highlights". */
+    private static boolean onlySetsApart(String text) {
+        List<String> words = words(text);
+        words.removeIf(word -> word.equals("s"));
+        Set<String> apart = settingApart(words);
+        return !apart.isEmpty() && words.stream().allMatch(word -> apart.contains(word) || GENERIC.contains(word));
+    }
+
+    /** Where a script knows capitals, a name begins with one. */
+    private static boolean isCapital(String name) {
+        return !name.isEmpty() && !Character.isLowerCase(name.codePointAt(0));
     }
 
     private static int lastEnd(String text, String what) {
@@ -161,6 +238,11 @@ public final class Title {
         return some;
     }
 
+    /** The B of "Group B" is no second team. */
+    static Set<String> settingApart(String text) {
+        return settingApart(words(LETTER.matcher(text).replaceAll(" ")));
+    }
+
     static Set<String> settingApart(Collection<String> words) {
         Set<String> some = new TreeSet<>(words);
         some.removeIf(word -> !SETS_APART.matcher(word).matches());
@@ -172,14 +254,11 @@ public final class Title {
         return !topicKey(text).isEmpty() && !telling(text).isEmpty();
     }
 
-    /** "College Football" and "College Basketball". */
-    static boolean otherSport(Set<String> a, Set<String> b) {
-        return a.stream().anyMatch(word -> !b.contains(word) && SPORT.matcher(word).matches()) && b.stream().anyMatch(word -> !a.contains(word) && SPORT.matcher(word).matches());
-    }
-
-    static Set<String> numbers(Collection<String> words) {
-        Set<String> some = new TreeSet<>(words);
+    /** Those of a round, a court, and the letters of a group. */
+    static Set<String> numbers(String text) {
+        Set<String> some = new TreeSet<>(words(text));
         some.removeIf(word -> !word.matches("\\d+"));
+        for (Matcher m = LETTER.matcher(text); m.find(); ) some.add(m.group(1).toLowerCase(Locale.ROOT));
         return some;
     }
 
@@ -195,18 +274,50 @@ public final class Title {
         return String.join(" ", words);
     }
 
-    /** By the words alone. Those in a side, or in the title of something that is no match, have to be the same and in the same order. */
-    Likeness likeness(Title other) {
-        if (sides != other.sides || key.isEmpty() || !key.equals(other.key)) return Likeness.DIFFERENT;
-        return says ? Likeness.SAME : Likeness.SAME_WORDS;
+    /**
+     * By the words alone. Those in a side, or in the title of something that is no match, have to be the same and in the same order. When one
+     * of the two surely is a match with the same sides, the other is it too.
+     *
+     * @param certain whether a page is sure of these two sides
+     */
+    Likeness likeness(Title other, boolean certain) {
+        if (certain) return sides.equals(other.sides) && clubsFit(other) ? Likeness.SAME : Likeness.DIFFERENT;
+        return plain.isEmpty() || !plain.equals(other.plain) ? Likeness.DIFFERENT : says() ? Likeness.SAME : Likeness.SAME_WORDS;
     }
 
+    /** "Barcelona" may be "FC Barcelona"; "FC" and "SC" of one town are two clubs. */
+    private boolean clubsFit(Title other) {
+        return clubs.entrySet().stream().allMatch(one -> {
+            String here = one.getValue(), there = other.clubs.getOrDefault(one.getKey(), "");
+            return here.isEmpty() || there.isEmpty() || here.equals(there);
+        });
+    }
+
+    /** It names one thing: two sides, or words enough. */
     boolean says() {
-        return says;
+        return certain || telling(plain).size() >= ENOUGH_WORDS;
     }
 
+    /** Both names are so short that they may be anybody: "LA - NY". */
+    boolean isBrief() {
+        return !sides.isEmpty() && Stream.of(sides.split(" / ")).allMatch(side -> side.codePoints().filter(Character::isLetterOrDigit).map(sign -> sign < 0x590 ? 1 : 2).sum() <= BRIEF);
+    }
+
+    /** What it is known by. */
     String key() {
-        return key;
+        return certain ? sides : plain;
+    }
+
+    String sides() {
+        return sides;
+    }
+
+    String formerKey() {
+        return formerKey;
+    }
+
+    boolean formerlySaid() {
+        return formerKey.contains(" / ") || telling(formerKey).size() >= ENOUGH_WORDS;
     }
 
     /**
@@ -226,7 +337,7 @@ public final class Title {
 
     private static int said(List<String> way, String page) {
         for (int i = way.size() - 1; i >= 0; i--) if (of(way.get(i)).match) return i;
-        for (int i = way.size() - 1; i >= 0; i--) if (of(way.get(i)).sides) return i;
+        for (int i = way.size() - 1; i >= 0; i--) if (of(way.get(i)).certain) return i;
         Set<String> there = telling(page);
         for (int i = way.size() - 1; i >= 0; i--) if (!telling(way.get(i)).isEmpty() && there.containsAll(telling(way.get(i)))) return i;
         return -1;
@@ -234,8 +345,17 @@ public final class Title {
 
     /** What it belongs to: the link before the one that names it, else the heading above the first. Empty when neither says something. */
     public static String topic(List<String> way, String page, String heading) {
-        for (int i = said(way, page) - 1; i >= 0; i--) if (isTopic(way.get(i)) && !of(way.get(i)).sides) return way.get(i);
-        return heading != null && isTopic(heading) && !of(heading).sides ? heading : "";
+        for (int i = said(way, page) - 1; i >= 0; i--) if (isTopic(way.get(i)) && !of(way.get(i)).certain) return way.get(i);
+        return heading != null && isTopic(heading) && !of(heading).certain ? heading : "";
+    }
+
+    /** The sport that the first links on the way, or the headings above them, name; else empty. */
+    public static String over(List<String> way, String heading, String over) {
+        List<String> all = new ArrayList<>(way.subList(0, way.size() - 1));
+        Collections.reverse(all);
+        all.addAll(List.of(heading, over));
+        for (String one : all) if (isTopic(one) && !Sport.in(one).isEmpty() && !of(one).certain) return one;
+        return "";
     }
 
     /**

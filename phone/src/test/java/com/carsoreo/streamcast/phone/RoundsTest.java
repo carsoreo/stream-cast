@@ -115,7 +115,7 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
     private static PageLinks links(String page, String... links) {
         try {
             JSONArray all = new JSONArray();
-            for (String link : links) all.put(new JSONObject().put("url", "https://" + link.split("=")[0]).put("name", link.split("=")[1]).put("heading", "Football"));
+            for (String link : links) all.put(new JSONObject().put("url", "https://" + link.split("=")[0]).put("name", link.split("=")[1]).put("headings", new JSONArray().put("Football")));
             return PageLinks.of(null, new JSONObject().put("page", "https://" + page).put("links", all).toString(), url -> false);
         } catch (JSONException e) {
             throw new AssertionError(e);

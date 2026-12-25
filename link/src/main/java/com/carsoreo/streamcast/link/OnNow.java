@@ -9,6 +9,7 @@ import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -44,24 +45,33 @@ public final class OnNow {
         public final long starts;
         /** The saved pages it was found from. */
         public final Set<String> pages;
+        /** A heading further up that names the sport; may be empty. */
+        public final String over;
         final Title title;
-        /** Of what stands around the title: whether it is women's or juniors', which round, which sport. */
+        /** What it belongs to, by the heading and by the title. */
+        final List<String> topics;
+        /** Of what stands around the title: which sports, whether it is women's or juniors', which round, which league. */
+        final Set<String> sports;
         private final Set<String> apart, numbers, telling;
 
         public Way(String url, String from, String name, String topic, boolean live, int height, long ms, long seen, Collection<String> pages) {
-            this(url, from, name, topic, live, height, ms, seen, 0, pages, null);
+            this(url, from, name, topic, "", live, height, ms, seen, 0, pages, null);
         }
 
         /** @param before one with the same words, or null: to take them apart takes a while */
-        private Way(String url, String from, String name, String topic, boolean live, int height, long ms, long seen, long starts, Collection<String> pages, Way before) {
+        private Way(String url, String from, String name, String topic, String over, boolean live, int height, long ms, long seen, long starts, Collection<String> pages, Way before) {
             this.url = url;
             this.from = from;
             this.name = name;
             title = before != null ? before.title : Title.of(name);
-            String about = topic + " " + title.topic;
-            apart = before != null ? before.apart : Title.settingApart(Title.words(topic + " " + title.before));
-            numbers = before != null ? before.numbers : Title.numbers(Title.words(about));
-            telling = before != null ? before.telling : Title.telling(about);
+            this.over = over;
+            boolean known = before != null && before.over.equals(over);
+            String about = topic + " · " + (title.around.length() > LONGEST_AROUND ? title.topic : title.around);
+            topics = known ? before.topics : topics(topic, title);
+            sports = known ? before.sports : Sport.in(about + " · " + over);
+            apart = known ? before.apart : Title.settingApart(topic + " · " + title.around);
+            numbers = known ? before.numbers : Title.numbers(about);
+            telling = known ? before.telling : Title.telling(about);
             this.topic = topic;
             this.live = live;
             this.height = height;
@@ -71,17 +81,28 @@ public final class OnNow {
             this.pages = Collections.unmodifiableSet(new LinkedHashSet<>(pages));
         }
 
+        private static List<String> topics(String topic, Title title) {
+            List<String> all = new ArrayList<>();
+            for (String one : new String[]{topic, title.topic}) if (!one.isEmpty()) all.add(one);
+            return all;
+        }
+
         /** The same page, looked at again. */
         public Way seen(boolean live, int height, long ms, long now) {
-            return new Way(url, from, name, topic, live, height, ms, now, starts, pages, this);
+            return new Way(url, from, name, topic, over, live, height, ms, now, starts, pages, this);
         }
 
         public Way starting(long starts) {
-            return new Way(url, from, name, topic, live, height, ms, seen, starts, pages, this);
+            return new Way(url, from, name, topic, over, live, height, ms, seen, starts, pages, this);
+        }
+
+        /** @param over a heading further up that names the sport */
+        public Way under(String over) {
+            return new Way(url, from, name, topic, over, live, height, ms, seen, starts, pages, this);
         }
 
         private Way with(Collection<String> pages) {
-            return new Way(url, from, name, topic, live, height, ms, seen, starts, pages, this);
+            return new Way(url, from, name, topic, over, live, height, ms, seen, starts, pages, this);
         }
 
         /** The site's heading, or else the one inside the title. */
@@ -105,16 +126,28 @@ public final class OnNow {
         public final boolean soon;
         /** The best first. */
         public final List<Way> ways;
-        final String key;
+        /** The first is the one for new marks. */
+        final Set<String> keys = new LinkedHashSet<>();
         private final String order;
+        /** The one sport it is, as far as the pages say; else empty. */
+        private final String sport;
 
-        private Entry(List<Way> found, List<Way> ways, boolean soon, Marks marks) {
-            Way first = found.get(0);
-            id = first.url;
+        private Entry(List<Way> found, List<Way> ways, boolean soon, Marks marks, Said said) {
+            id = found.get(0).url;
+            // One that surely has two sides says it best.
+            Way first = found.stream().filter(said::certain).findFirst().orElse(found.get(0));
             title = first.title.text;
             order = inOrder(title);
-            key = Marks.key(first.title.key(), first.title.says(), first.url);
-            match = found.stream().anyMatch(way -> way.title.match);
+            Set<String> sports = new LinkedHashSet<>();
+            keys.add(Marks.key(first.title.key(), first.title.says(), first.url));
+            for (Way way : found) {
+                keys.add(Marks.key(way.title.key(), way.title.says(), way.url));
+                keys.add(Marks.key(way.title.formerKey(), way.title.formerlySaid(), way.url));
+                if (way.title.at) keys.add(way.title.sides());
+                sports.addAll(said.sports(way));
+            }
+            sport = sports.size() == 1 ? sports.iterator().next() : "";
+            match = found.stream().anyMatch(way -> way.title.match || way.title.at && said.certain(way));
             teams = first.title.teams;
             String belongs = "";
             for (Way way : found) if (belongs.isEmpty()) belongs = way.belongsTo();
@@ -166,12 +199,17 @@ public final class OnNow {
     public static final class Group {
         public final Kind kind;
         /** The words of the site for a TOPIC, the address for a PAGE, else empty. */
-        public String name;
+        public String name = "";
         public final List<Entry> entries = new ArrayList<>();
 
         private Group(Kind kind, String name) {
             this.kind = kind;
             this.name = name;
+        }
+
+        /** Whether the heading says already what this belongs to. */
+        public boolean says(Entry entry) {
+            return entry.topic.isEmpty() || kind == Kind.TOPIC && Title.topicKey(name).equals(Title.topicKey(entry.topic));
         }
     }
 
@@ -189,6 +227,8 @@ public final class OnNow {
     private static final long SOON_MS = 12 * 3_600_000L;
     /** Sites round it, or count from before the kick-off. */
     private static final long SAME_START_MS = 30 * 60_000;
+    /** What stands around a title may be a sentence: then the numbers in it say nothing. */
+    private static final int LONGEST_AROUND = 80;
     private static final Set<String> CHANNEL_WORDS = Set.of("tv", "channel", "channels", "kanal", "canal", "radio", "news");
 
     private final Map<String, Way> ways = new LinkedHashMap<>();
@@ -229,7 +269,7 @@ public final class OnNow {
                 for (int j = 0; j < one.getJSONArray("pages").length(); j++) pages.add(one.getJSONArray("pages").getString(j));
                 Way way = new Way(one.getString("url"), one.has("from") ? one.getString("from") : null, one.getString("name"), one.optString("topic"), one.getBoolean("live"), one.optInt("height"),
                         one.optLong("ms"), one.getLong("seen"), pages);
-                if (Urls.isWeb(way.url)) ways.add(way.starting(one.optLong("starts")));
+                if (Urls.isWeb(way.url)) ways.add(way.starting(one.optLong("starts")).under(one.optString("over")));
             }
         } catch (JSONException e) {
             // What could be read so far.
@@ -248,7 +288,9 @@ public final class OnNow {
         for (Way way : ways) {
             JSONObject one = new JSONObject().put("url", way.url).put("from", way.from).put("name", way.name).put("topic", way.topic).put("live", way.live).put("height", way.height).put("ms", way.ms)
                     .put("seen", way.seen).put("pages", new JSONArray(way.pages));
-            all.put(way.starts > 0 ? one.put("starts", way.starts) : one);
+            if (way.starts > 0) one.put("starts", way.starts);
+            if (!way.over.isEmpty()) one.put("over", way.over);
+            all.put(one);
         }
         return all;
     }
@@ -344,44 +386,68 @@ public final class OnNow {
      * Whether two pages play the same thing. Everything they say has to fit; when in doubt, no: two entries for one thing are a small nuisance,
      * one entry for two things is wrong.
      */
-    static boolean same(Way a, Way b) {
-        Title.Likeness words = a.title.likeness(b.title);
+    static boolean same(Way a, Way b, Said said) {
+        Title.Likeness words = a.title.likeness(b.title, said.isMatch(a));
         if (words == Title.Likeness.DIFFERENT || a.live != b.live) return false;
         // Two videos of one name are the same when they are equally long. With words that say little, only then.
         boolean lengths = a.ms > 0 && b.ms > 0, equal = lengths && Math.abs(a.ms - b.ms) <= SAME_LENGTH_MS;
         if (lengths && !equal) return false;
-        if (a.starts > 0 && b.starts > 0 && Math.abs(a.starts - b.starts) > SAME_START_MS) return false;
         if (words == Title.Likeness.SAME_WORDS && !(equal && Title.telling(a.title.key()).size() > 1)) return false;
+        boolean starts = a.starts > 0 && b.starts > 0;
+        if (starts && Math.abs(a.starts - b.starts) > SAME_START_MS) return false;
         // Women and men, first and second team, the match and its highlights.
-        if (!a.apart.equals(b.apart) || !a.title.behind.equals(b.title.behind)) return false;
+        if (!a.apart.equals(b.apart) || !behindFits(a, b, said)) return false;
         if (!a.numbers.isEmpty() && !b.numbers.isEmpty() && !a.numbers.equals(b.numbers)) return false;
         // Two clubs may meet in two sports on one evening. One site has its reasons for two headings.
         if (!a.topic.equals(b.topic) && !Collections.disjoint(a.pages, b.pages) && !Title.topicKey(a.topic).equals(Title.topicKey(b.topic))) return false;
-        if (!a.telling.isEmpty() && !b.telling.isEmpty() && (Collections.disjoint(a.telling, b.telling) || Title.otherSport(a.telling, b.telling))) return false;
-        if (a.title.time < 0 || b.title.time < 0 || a.title.time == b.title.time) return true;
+        boolean oneTopic = !Collections.disjoint(a.telling, b.telling) || saysOnly(a, b, said) || saysOnly(b, a, said);
+        if (!a.telling.isEmpty() && !b.telling.isEmpty() && !oneTopic) return false;
+        Set<String> sportsA = said.sports(a), sportsB = said.sports(b);
+        if (!sportsA.isEmpty() && !sportsB.isEmpty() && !Sport.fit(sportsA, sportsB)) return false;
+        // "LA - NY" may be anybody: there something has to speak for it.
+        boolean oneTime = a.title.time >= 0 && a.title.time == b.title.time;
+        if (a.title.isBrief() && !oneTopic && !oneTime && !starts) return false;
+        if (a.title.time < 0 || b.title.time < 0 || oneTime) return true;
         // Another time on another page may be another time zone.
         return Collections.disjoint(a.pages, b.pages) && (a.title.time - b.title.time) % TIME_ZONE_STEP == 0;
     }
 
+    /** What stands behind the names is the same, or it is a heading elsewhere: "North vs South | NBA". */
+    private static boolean behindFits(Way a, Way b, Said said) {
+        return Title.words(a.title.behind).equals(Title.words(b.title.behind)) || (a.title.behind.isEmpty() || isHeading(a, b, said)) && (b.title.behind.isEmpty() || isHeading(b, a, said));
+    }
+
+    /** Under another heading it would be another thing. */
+    private static boolean isHeading(Way way, Way other, Said said) {
+        return said.isHeading(way.title.behind) && (other.telling.isEmpty() || !Collections.disjoint(Title.telling(way.title.behind), other.telling));
+    }
+
+    /** One says "Football" and no more, the other has a league that is football. */
+    private static boolean saysOnly(Way one, Way other, Said said) {
+        return !one.telling.isEmpty() && Sport.besides(one.telling).isEmpty() && !said.sports(other).isEmpty() && Sport.fit(one.sports, said.sports(other));
+    }
+
     public List<Entry> entries(long now) {
         if (entries != null && Math.abs(now - entriesAt) < ENTRIES_MS) return new ArrayList<>(entries);
-        List<Way> later = new ArrayList<>(soon.values());
-        later.removeIf(way -> way.starts <= now || way.starts > now + SOON_MS || ways.values().stream().anyMatch(other -> same(way, other)));
-        List<Entry> entries = entries(ways.values(), false, now);
-        entries.addAll(entries(later, true, now));
+        List<Way> all = new ArrayList<>(ways.values()), later = new ArrayList<>(soon.values());
+        all.addAll(later);
+        Said said = new Said(all);
+        later.removeIf(way -> way.starts <= now || way.starts > now + SOON_MS || ways.values().stream().anyMatch(other -> same(way, other, said)));
+        List<Entry> entries = entries(ways.values(), false, said, now);
+        entries.addAll(entries(later, true, said, now));
         this.entries = entries;
         entriesAt = now;
         return new ArrayList<>(entries);
     }
 
-    private List<Entry> entries(Collection<Way> ways, boolean soon, long now) {
+    private List<Entry> entries(Collection<Way> ways, boolean soon, Said said, long now) {
         Map<String, List<Way>> alike = new LinkedHashMap<>();
-        for (Way way : ways) alike.computeIfAbsent(way.title.key(), k -> new ArrayList<>()).add(way);
+        for (Way way : ways) alike.computeIfAbsent(said.isMatch(way) ? way.title.sides() : way.title.key(), k -> new ArrayList<>()).add(way);
         List<Entry> entries = new ArrayList<>();
-        for (List<Way> some : alike.values()) for (List<Way> one : together(some)) {
+        for (List<Way> some : alike.values()) for (List<Way> one : together(some, said)) {
             List<Way> best = new ArrayList<>(one);
             best.sort(Comparator.comparingLong((Way way) -> rank(way, now)).reversed().thenComparing(Comparator.comparingInt((Way way) -> way.height).reversed()));
-            entries.add(new Entry(one, best, soon, marks));
+            entries.add(new Entry(one, best, soon, marks, said));
         }
         return entries;
     }
@@ -394,11 +460,11 @@ public final class OnNow {
     }
 
     /** One that fits two others which do not fit each other belongs to either: nobody knows to which, so it stays alone. */
-    private static List<List<Way>> together(List<Way> ways) {
+    private static List<List<Way>> together(List<Way> ways, Said said) {
         int n = ways.size();
         BitSet[] same = new BitSet[n];
         for (int i = 0; i < n; i++) (same[i] = new BitSet(n)).set(i);
-        for (int i = 0; i < n; i++) for (int j = 0; j < i; j++) if (same(ways.get(i), ways.get(j))) {
+        for (int i = 0; i < n; i++) for (int j = 0; j < i; j++) if (same(ways.get(i), ways.get(j), said)) {
             same[i].set(j);
             same[j].set(i);
         }
@@ -436,6 +502,9 @@ public final class OnNow {
         entries.sort(Comparator.comparingLong((Entry entry) -> entry.soon ? entry.starts() : 0).thenComparing(entry -> !entry.live()).thenComparing(entry -> entry.order).thenComparing(entry -> entry.id));
         Group favourites = new Group(Kind.FAVOURITES, ""), soon = new Group(Kind.SOON, "");
         Map<String, Group> some = byPage ? new LinkedHashMap<>() : new TreeMap<>();
+        // A league goes to its sport where some pages only say the sport.
+        Set<String> sports = new HashSet<>();
+        for (Entry entry : entries) if (isSport(entry)) sports.add(entry.sport);
         if (byPage) for (Saved.Page page : saved.pages) some.put(page.url, new Group(Kind.PAGE, page.url));
         for (Entry entry : entries) {
             if (entry.first()) {
@@ -447,10 +516,12 @@ public final class OnNow {
             } else {
                 Kind kind = kind(entry);
                 String name = kind == Kind.TOPIC ? entry.topic : "";
-                Group group = some.computeIfAbsent(kind.ordinal() + Title.topicKey(name), k -> new Group(kind, name));
+                boolean league = Sport.in(name).isEmpty() && sports.contains(entry.sport);
+                Group group = some.computeIfAbsent(kind.ordinal() + (league || isSport(entry) ? entry.sport : Title.topicKey(name)), k -> new Group(kind, league ? "" : name));
                 group.entries.add(entry);
+                if (league) continue;
                 // "Football" before "Football today" and "FOOTBALL".
-                if (name.length() < group.name.length() || name.length() == group.name.length() && !name.equals(name.toUpperCase(Locale.ROOT))) group.name = name;
+                if (group.name.isEmpty() || name.length() < group.name.length() || name.length() == group.name.length() && !name.equals(name.toUpperCase(Locale.ROOT))) group.name = name;
             }
         }
         List<Group> groups = new ArrayList<>(some.values());
@@ -458,6 +529,11 @@ public final class OnNow {
         groups.add(soon);
         groups.removeIf(group -> group.entries.isEmpty());
         return groups;
+    }
+
+    /** Its heading is the name of a sport and nothing else. */
+    private static boolean isSport(Entry entry) {
+        return !entry.sport.isEmpty() && !entry.topic.isEmpty() && Sport.besides(Title.words(Title.topicKey(entry.topic))).isEmpty();
     }
 
     /** Channel 2 before channel 11. */

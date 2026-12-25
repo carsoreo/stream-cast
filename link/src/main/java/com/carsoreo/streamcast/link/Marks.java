@@ -200,13 +200,14 @@ public final class Marks {
     }
 
     private static String mark(OnNow.Entry entry) {
-        return entry.key + ABOUT + Title.topicKey(entry.topic);
+        return entry.keys.iterator().next() + ABOUT + Title.topicKey(entry.topic);
     }
 
     /** Clubs meet in several sports; but not every page says in which. */
     private static boolean isAbout(String mark, OnNow.Entry entry) {
-        if (!mark.startsWith(entry.key + ABOUT)) return false;
-        String topic = mark.substring(entry.key.length() + ABOUT.length());
+        int end = mark.lastIndexOf(ABOUT);
+        if (end < 0 || !entry.keys.contains(mark.substring(0, end))) return false;
+        String topic = mark.substring(end + ABOUT.length());
         return topic.isEmpty() || entry.topic.isEmpty() || topic.equals(Title.topicKey(entry.topic));
     }
 

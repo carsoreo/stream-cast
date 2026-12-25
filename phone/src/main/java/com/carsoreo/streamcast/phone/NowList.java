@@ -521,7 +521,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         long starts = entry.starts();
         if (!entry.soon) words.add(activity.getString(entry.live() ? R.string.live : R.string.video));
         if (starts > now()) words.add(starts(starts));
-        if (line.group.kind != OnNow.Kind.TOPIC && !entry.topic.isEmpty()) words.add(entry.topic);
+        if (!line.group.says(entry)) words.add(entry.topic);
         if (entry.height() > 0) words.add(activity.getString(R.string.lines, entry.height()));
         if (!entry.soon) words.add(ago(now() - entry.seen()));
         int others = entry.pages().size() - 1;

@@ -18,12 +18,14 @@ import static org.junit.Assert.assertTrue;
  * When streams of several pages are one entry. The rule:
  *
  * 1. The words have to be the same, all of them. For a match, the two sides may stand in either order, and what stands around them on every
- *    second site ("Watch", "LIVE", "HD", "Link 2", the time) does not count. In everything else, each word counts.
+ *    second site ("Watch", "LIVE", "HD", "Link 2", the time) does not count, nor does "FC" when only one says it. In everything else, each
+ *    word counts. "North at South" and "North-South" have two sides when another page is sure of them.
  * 2. The words have to name one thing: two sides, or three words that are not of the kind that half of all sites use. "Channel 1" and "Evening
- *    News" name nothing. Then only an equal length to the second tells that two videos are one.
+ *    News" name nothing. Then only an equal length to the second tells that two videos are one. "LA - NY" needs the same league or time as well.
  * 3. Nothing else that is known may speak against it: one live and one not, another length, another league or sport, women, juniors,
- *    highlights, another court or round, another time on the same page.
- * 4. One that would fit two others which do not fit each other stays alone.
+ *    highlights, another court, round or group, another time on the same page, another start.
+ * 4. "Premier League" is football when a page says so, and none says something else.
+ * 5. One that would fit two others which do not fit each other stays alone.
  *
  * When in doubt they stay apart: the same thing twice in the list is a small nuisance, two things in one entry are wrong.
  */
@@ -38,9 +40,13 @@ public class OnNowTest {
         return new OnNow.Way(page + Integer.toHexString((name + topic).hashCode()), page, name, topic, ms == 0, 720, ms, NOW, Set.of(page));
     }
 
+    private static boolean same(OnNow.Way a, OnNow.Way b) {
+        return OnNow.same(a, b, new Said(List.of(a, b)));
+    }
+
     private static boolean same(String a, String topicA, String b, String topicB) {
-        boolean same = OnNow.same(way(A, a, topicA, 0), way(B, b, topicB, 0));
-        assertEquals("either way round", same, OnNow.same(way(B, b, topicB, 0), way(A, a, topicA, 0)));
+        boolean same = same(way(A, a, topicA, 0), way(B, b, topicB, 0));
+        assertEquals("either way round", same, same(way(B, b, topicB, 0), way(A, a, topicA, 0)));
         return same;
     }
 
@@ -56,11 +62,145 @@ public class OnNowTest {
 
     @Test
     public void everyOtherWordInTheNamesMakesItAnotherMatch() {
-        for (String other : new String[]{"North - South U21", "North II - South", "North City - South", "FC North - South", "North Women - South Women", "North - South West", "North - West", "North - South - East",
+        for (String other : new String[]{"North - South U21", "North II - South", "North City - South", "North Women - South Women", "North - South West", "North - West", "North - South - East",
                 "North vs South, Court 2", "North vs South (Highlights)", "North vs South · Camera 2", "North 2-1 South", "Live Oak - South", "North", "South", "North and South", "North, South"}) assertFalse(other, same("North - South", other));
         assertFalse("a town, not a live stream", same("Live Oak - South", "Oak - South"));
         assertFalse("three names", same("North - South - East", "North - South - West"));
         assertFalse("each word has its side", same("North East - South", "North - East South"));
+    }
+
+    @Test
+    public void aClubWithAndWithoutItsLetters() {
+        for (String other : new String[]{"FC North - South", "North FC vs South", "1. FC North - South AFC", "SC North - SC South"}) assertTrue(other, same("North - South", other));
+        assertFalse("two clubs of one town", same("FC North - South", "SC North - South"));
+        assertFalse(same("FC North II - South", "North - South"));
+        assertFalse("they are the names", same("AFC - NFC", "FC - SC"));
+        assertTrue(same("FC North - SC North", "SC North vs FC North"));
+        assertFalse(same("FC North - SC North", "FC North - East"));
+        now.plays(way(A, "North - South", "", 0));
+        now.plays(way(B, "FC North - South", "", 0));
+        now.plays(way(C, "SC North - South", "", 0));
+        assertEquals("nobody knows to which", "North - South(a) FC North - South(b) SC North - South(c)", entries());
+    }
+
+    @Test
+    public void whatMayHaveTwoSidesHasThemWhenAnotherPageIsSure() {
+        for (String loose : new String[]{"North at South", "Watch North at South Live", "North-South", "North–South", "North -South"}) {
+            assertTrue(loose, same(loose, "South vs North"));
+            assertFalse(loose + " may be a concert or one name", same(loose, loose));
+        }
+        assertTrue("where it is about sport", same("North at South", "Basketball", "North at South", "Basketball"));
+        assertTrue(same("7:00 PM North at South", "7:00 PM North at South"));
+        assertTrue("words enough, as for all that is no match", same("Los Angeles Bears at River Wolves", "Los Angeles Bears at River Wolves"));
+        for (String other : new String[]{"North-South-East", "North-East - South", "look at south", "North at South at East", "Saint-North - South"}) assertFalse(other, same(other, "North - South"));
+        assertFalse(same("Live at South", "Live - South"));
+        assertEquals("Lakers at Celtics", Title.of("7:00 PM ET Lakers at Celtics HD").text);
+        assertFalse(Title.of("Queen at Wembley").match);
+        now.plays(way(A, "North at South", "", 0));
+        now.plays(way(B, "South vs North", "", 0));
+        now.plays(way(C, "North-South", "", 0));
+        assertEquals("the sure one says it", "South vs North(abc)", entries());
+        assertTrue(now.entries(NOW).get(0).match);
+        now.plays(way(A, "Spider-Man Far Away", "Films", 0));
+        now.plays(way(B, "Spider Man: Far Away", "Films", 0));
+        assertTrue(entries(), entries().contains("Spider-Man Far Away(ab)"));
+    }
+
+    @Test
+    public void theLeagueMayStandBehind() {
+        for (String other : new String[]{"North vs South | Premier League", "North vs South (Premier League)", "North vs South - Premier League", "North - South, Premier League"}) {
+            assertTrue(other, same("North - South", other));
+            assertTrue(other, same("Premier League: North vs South", other));
+            assertFalse(other, same("North - South", "Basketball", other + " Football", ""));
+            assertFalse("another league", same("Second Division: North vs South", other));
+            assertEquals("Premier League", Title.of(other).topic);
+            assertEquals(13, Title.of(other).text.length() + (other.contains(" - S") ? 0 : -1));
+        }
+        assertTrue(same("North vs South | Women", "Women's Football", "North vs South (Women)", ""));
+        assertFalse(same("North vs South | Women's Premier League", "North vs South | Premier League"));
+        for (String other : new String[]{"North vs South | Tactics", "North vs South | Camera", "North vs South | Press Room", "North vs South | League Draw", "North vs South | Interviews"}) assertFalse(other, same("North vs South", other));
+        assertFalse("nobody says that it is a league", same("North vs South | NBX", "North vs South"));
+        assertTrue("here it is a heading", same("North vs South | NBX", "", "North vs South", "NBX"));
+        now.plays(way(A, "North vs South | NBX", "", 0));
+        now.plays(way(B, "North vs South", "", 0));
+        now.plays(way(C, "East vs West", "NBX", 0));
+        assertEquals("and there is one elsewhere", "North vs South | NBX(ab) East vs West(c)", entries());
+    }
+
+    private static OnNow.Way under(OnNow.Way way, String over) {
+        return way.under(over);
+    }
+
+    @Test
+    public void aLeagueIsTheSportThatAPageSaysItIs() {
+        OnNow.Way league = way(A, "North - South", "Premier League", 0), football = way(B, "North - South", "Football", 0);
+        assertFalse("nobody has said so", same(league, football));
+        assertTrue(same(under(league, "Live Football"), football));
+        assertFalse(same(under(league, "Cricket"), football));
+        assertFalse("two leagues", same(under(league, "Football"), under(way(B, "North - South", "Second Division", 0), "Football")));
+        assertFalse(same(under(league, "Football"), way(B, "North - South", "Women's Football", 0)));
+        now.plays(league);
+        now.plays(football);
+        now.plays(way(B, "Left - Right", "Football", 0));
+        assertEquals("Football[Left - Right, North - South] Premier League[North - South]", groups(false, ""));
+        now.plays(under(way(C, "East - West", "Premier League", 0), "Football"));
+        assertEquals("another page has said so", "Football[East - West, Left - Right, North - South]", groups(false, ""));
+        assertEquals(2, now.entries(NOW).get(0).ways.size());
+        OnNow.Group group = now.groups(SAVED, false, "", NOW).get(0);
+        assertEquals("the heading is not all there is to say", "[false, true, false]", group.entries.stream().map(group::says).collect(Collectors.toList()).toString());
+        now.plays(under(way(C, "Upper - Lower", "Premier League", 0), "Basketball"));
+        assertEquals("they do not agree: then nobody knows", "Football[East - West, Left - Right, North - South] Premier League[North - South, Upper - Lower]", groups(false, ""));
+    }
+
+    @Test
+    public void leaguesStayWhereNobodySaysOnlyTheSport() {
+        now.plays(under(way(A, "North - South", "Premier League", 0), "Football"));
+        now.plays(under(way(A, "East - West", "Second Division", 0), "Football"));
+        now.plays(way(B, "Upper - Lower", "College Football", 0));
+        assertEquals("College Football[Upper - Lower] Premier League[North - South] Second Division[East - West]", groups(false, ""));
+        now.plays(way(C, "Left - Right", "LIVE FOOTBALL", 0));
+        assertEquals("College Football[Upper - Lower] LIVE FOOTBALL[East - West, Left - Right, North - South]", groups(false, ""));
+    }
+
+    @Test
+    public void sportsOfOneName() {
+        String[][] two = {{"Rugby League", "Rugby Union"}, {"American Football", "Australian Football"}, {"Ice Hockey", "Field Hockey"}, {"Football", "Soccer"}, {"Tennis", "Table Tennis"}, {"Rugby Sevens", "Rugby"}, {"Serie A", "Serie B"}, {"Group C", "Group D"},
+                {"Football Group C", "Football Group D"}, {"Nations League A", "Nations League B"}};
+        for (String[] one : two) assertFalse(one[0], same("North - South", one[0], "North - South", one[1]));
+        String[][] same = {{"Rugby League", "Rugby"}, {"Hockey", "Ice Hockey"}, {"Fútbol", "Fussball"}, {"Soccer", "Futebol"}, {"Group C", ""}, {"Group B", ""}, {"World Cup Group C", "World Cup"}};
+        for (String[] one : same) assertTrue(one[0], same("North - South", one[0], "North - South", one[1]));
+        assertFalse(same("Group C: North vs South", "Group D: North vs South"));
+        assertFalse("the second team", same("North - South", "Football B", "North - South", "Football"));
+        now.plays(way(A, "North - South", "Ice Hockey", 0));
+        now.plays(way(B, "East - West", "Field Hockey", 0));
+        assertEquals("Field Hockey[East - West] Ice Hockey[North - South]", groups(false, ""));
+    }
+
+    @Test
+    public void veryShortNamesNeedMore() {
+        assertFalse("Los Angeles and New York have many teams", same("LA - NY", "NY vs LA"));
+        assertFalse(same("LA - NY", "Basketball", "LA - NY", ""));
+        assertTrue(same("LA - NY", "Basketball", "LA - NY", "Live Basketball"));
+        assertTrue(same("19:00 LA - NY", "19:00 LA - NY"));
+        assertFalse(same("19:00 LA - NY", "20:00 LA - NY"));
+        assertTrue(same(begins(A, "LA - NY", 10), begins(B, "NY - LA", 10)));
+        assertTrue("one of them says enough", same("PSV - Lyonnais", "Lyonnais vs PSV"));
+    }
+
+    /** As 1.2 has kept them. */
+    @Test
+    public void favouritesOfTheVersionBefore() {
+        for (String[] one : new String[][]{{"FC North - South", "fc north / south"}, {"Lakers at Celtics", "lakers at celtics @ a.example"}, {"7:00 PM Lakers at Celtics", "7 00 pm lakers at celtics"},
+                {"North-South", "north south @ a.example"}, {"North vs South | Premier League", "north / south"}, {"Channel 5", "channel 5 @ a.example"}, {"Harbour Lighthouse Eagle", "harbour lighthouse eagle"}}) {
+            OnNow kept = OnNow.parse("{\"favourites\": [\"" + one[1] + " # \"]}", NOW);
+            kept.plays(way(A, one[0], "", 0));
+            OnNow.Entry entry = kept.entries(NOW).get(0);
+            assertTrue(one[0], entry.favourite);
+            kept.marks.favourite(entry, false);
+            assertFalse(one[0], kept.entries(NOW).get(0).favourite);
+            kept.marks.favourite(entry, true);
+            assertTrue(one[0], kept.entries(NOW).get(0).favourite);
+        }
     }
 
     @Test
@@ -97,8 +237,8 @@ public class OnNowTest {
     public void otherTimes() {
         assertTrue("another time zone", same("19:00 North - South", "13:00 North - South"));
         assertFalse("no time zone is 20 minutes off", same("19:00 North - South", "19:20 North - South"));
-        assertFalse("on one page there is only one time zone", OnNow.same(way(A, "19:00 North - South", "", 0), way(A, "21:00 North - South", "", 0)));
-        assertFalse("nor two headings for one match", OnNow.same(way(A, "North - South", "Gold", 0), way(A, "North - South", "Silver Cup", 0)));
+        assertFalse("on one page there is only one time zone", same(way(A, "19:00 North - South", "", 0), way(A, "21:00 North - South", "", 0)));
+        assertFalse("nor two headings for one match", same(way(A, "North - South", "Gold", 0), way(A, "North - South", "Silver Cup", 0)));
     }
 
     @Test
@@ -112,7 +252,7 @@ public class OnNowTest {
     }
 
     private static boolean videos(String a, long msA, String b, long msB) {
-        return OnNow.same(way(A, a, "", msA), way(B, b, "", msB));
+        return same(way(A, a, "", msA), way(B, b, "", msB));
     }
 
     @Test
@@ -307,9 +447,9 @@ public class OnNowTest {
 
     @Test
     public void theHourSetsTwoApart() {
-        assertTrue(OnNow.same(begins(A, "North - South", 0), begins(B, "North - South", 15)));
-        assertFalse(OnNow.same(begins(A, "North - South", 0), begins(B, "North - South", 120)));
-        assertTrue("one does not say", OnNow.same(begins(A, "North - South", 0), way(B, "North - South", "", 0)));
+        assertTrue(same(begins(A, "North - South", 0), begins(B, "North - South", 15)));
+        assertFalse(same(begins(A, "North - South", 0), begins(B, "North - South", 120)));
+        assertTrue("one does not say", same(begins(A, "North - South", 0), way(B, "North - South", "", 0)));
     }
 
     @Test
@@ -320,6 +460,9 @@ public class OnNowTest {
         assertEquals("Eagle Nest", Title.of(List.of("Animals", "Eagle Nest", "HD"), "Eagle Nest live - Example"));
         assertEquals("nobody knows which", "Animals · Server Two", Title.of(List.of("Animals", "Nests", "Server Two"), "Player"));
         assertEquals("Eagle Nest - Example", Title.of(List.of("Link 1"), "Eagle Nest - Example"));
+        assertEquals("Football", Title.over(List.of("Football", "Premier League", "North - South"), "Sports", ""));
+        assertEquals("Football", Title.over(List.of("North - South"), "Premier League", "Football"));
+        assertEquals("", Title.over(List.of("North - South"), "Premier League", ""));
         for (String no : new String[]{"Today", "Friday, 25 December", "Live now", "19:00", "", "North - South", "One of those headings that go on for ever and say nothing"}) assertEquals(no, "", Title.topic(List.of("East - West"), "", no));
         for (String yes : new String[]{"Films", "News", "Sport", "Ligue 1", "Фильмы", "映画"}) assertEquals(yes, Title.topic(List.of("East - West"), "", yes));
     }

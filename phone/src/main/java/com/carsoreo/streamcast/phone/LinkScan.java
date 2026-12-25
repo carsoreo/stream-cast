@@ -31,6 +31,8 @@ final class LinkScan {
         final int layer;
         /** What the page's link stands under, see {@link PageLinks.Link#heading}. */
         final String heading;
+        /** See {@link PageLinks.Link#over}. */
+        final String over;
         /** See {@link PageLinks.Link#starts}. */
         final long starts;
         private final int number;
@@ -49,6 +51,7 @@ final class LinkScan {
             url = link.url;
             name = link.name;
             heading = link.heading;
+            over = link.over;
             starts = link.starts;
             this.above = above;
             this.number = number;

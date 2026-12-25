@@ -21,13 +21,16 @@ public final class PageLinks {
         public final String name;
         /** The words above it and its neighbours, empty when there are none. */
         public final String heading;
+        /** A heading further up that names the sport, such as "Football" over "Premier League"; empty when there is none. */
+        public final String over;
         /** When it begins, 0 when the page does not say so in a way that cannot be misread. */
         public final long starts;
 
-        Link(String url, String name, String heading, long starts) {
+        Link(String url, String name, String heading, String over, long starts) {
             this.url = url;
             this.name = name;
             this.heading = heading;
+            this.over = over;
             this.starts = starts;
         }
     }
@@ -69,7 +72,7 @@ public final class PageLinks {
 
     /**
      * @param from   the address of the page they are in, null when it can be any
-     * @param script what assets/links.js answers: {"page": …, "title": …, "player": true, "links": [{"url": …, "name": …, "heading": …, "starts": …, "menu": true}, …]}
+     * @param script what assets/links.js answers: {"page": …, "title": …, "player": true, "links": [{"url": …, "name": …, "headings": […], "starts": …, "menu": true}, …]}
      * @param unwanted addresses to leave out, advertising for example
      * @return none when the answer comes from another page: the browser was still at the one before
      */
@@ -95,7 +98,7 @@ public final class PageLinks {
                 Map<String, Link> to = one.optBoolean("menu") ? inMenus : inPage;
                 // A picture and a title often lead to the same page.
                 Link there = to.get(url);
-                if (there == null || name.length() > there.name.length()) to.put(url, new Link(url, name, name(one.optString("heading")), Math.max(0, one.optLong("starts"))));
+                if (there == null || name.length() > there.name.length()) to.put(url, link(url, name, one));
             }
         } catch (JSONException e) {
             return new PageLinks(String.valueOf(from), "", List.of(), Set.of(), true);
@@ -104,9 +107,20 @@ public final class PageLinks {
         List<Link> links = new ArrayList<>();
         for (Link link : inPage.values()) {
             if (links.size() == MOST) break;
-            links.add(link.name.isEmpty() ? new Link(link.url, fromAddress(link.url), link.heading, link.starts) : link);
+            links.add(link.name.isEmpty() ? new Link(link.url, fromAddress(link.url), link.heading, link.over, link.starts) : link);
         }
         return new PageLinks(page, title, links, urls, player);
+    }
+
+    private static Link link(String url, String name, JSONObject said) {
+        List<String> headings = new ArrayList<>();
+        JSONArray all = said.optJSONArray("headings");
+        for (int i = 0; all != null && i < all.length(); i++) headings.add(name(all.optString(i)));
+        String heading = headings.isEmpty() ? "" : headings.get(0), over = "";
+        for (int i = headings.size() - 1; i > 0; i--) if (!Sport.in(headings.get(i)).isEmpty()) over = headings.get(i);
+        // "Football", and below it "Today".
+        boolean says = Title.isTopic(heading);
+        return new Link(url, name, says || over.isEmpty() ? heading : over, says ? over : "", Math.max(0, said.optLong("starts")));
     }
 
     /** Whether two addresses are one page. */

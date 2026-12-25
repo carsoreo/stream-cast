@@ -51,6 +51,22 @@ public class PageLinksTest {
         assertEquals("/first-contact https://other.example/ /#/watch/1 /?id=4 https://notfacebook.com/x", urls());
     }
 
+    private String under(String... headings) {
+        links.clear();
+        links.put(new JSONObject().put("url", "https://hub.example/a").put("name", "North - South").put("headings", new JSONArray(List.of(headings))));
+        PageLinks.Link link = all().get(0);
+        return link.heading + " < " + link.over;
+    }
+
+    @Test
+    public void theHeadings() {
+        assertEquals(" < ", under());
+        assertEquals("Premier League < Football", under("Premier League", "Football", "Football of the world"));
+        assertEquals("the day is no topic", "Football < ", under("Friday", "Football"));
+        assertEquals("only what surely is one", "Friday < ", under("Friday", "Latest news"));
+        assertEquals("Films < ", under("Films", "More to see"));
+    }
+
     @Test
     public void whenItBegins() {
         links.put(new JSONObject().put("url", "https://hub.example/a").put("name", "North - South").put("starts", 1_766_610_000_000L)).put(new JSONObject().put("url", "https://hub.example/b").put("starts", "soon"));
