@@ -1,8 +1,13 @@
 package com.carsoreo.streamcast.link;
 
+import java.io.UnsupportedEncodingException;
 import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.net.URLDecoder;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,12 +30,23 @@ public final class PrivateAddress {
 
     /** Whether a web address leads to something at home, as far as one can tell without asking a name server. */
     public static boolean isHome(String url) {
-        String host = Urls.host(url);
+        String host = asRead(Urls.host(url));
         if (host.isEmpty()) return false;
         InetAddress number = literal(host);
         if (number != null) return number.isAnyLocalAddress() || ok(number);
         // A browser reads "192.168.257" and "0xc0.168.1.1" as numbers too.
         return host.indexOf('.') < 0 || host.matches(".*\\.(local|lan|home|internal|localhost|home\\.arpa|fritz\\.box|\\d+|0x[0-9a-f]*)\\.?");
+    }
+
+    /** A browser takes other signs for the same letters and dots, and reads what stands behind percent signs. */
+    private static String asRead(String host) {
+        String plain = host;
+        try {
+            if (host.indexOf('%') >= 0 && !host.startsWith("[")) plain = URLDecoder.decode(host.replace("+", "%2B"), StandardCharsets.UTF_8.name());
+        } catch (IllegalArgumentException | UnsupportedEncodingException e) {
+            // Then no browser can read it.
+        }
+        return Normalizer.normalize(plain, Normalizer.Form.NFKC).replace('\u3002', '.').replaceAll("[\\p{Cf}\\u034f\\u180b-\\u180d\\ufe00-\\ufe0f]", "").toLowerCase(Locale.ROOT);
     }
 
     /** "192.168.0.20", with or without a port, http:// and a slash: made "192.168.0.20:47810". Null when it is not on a home network. */

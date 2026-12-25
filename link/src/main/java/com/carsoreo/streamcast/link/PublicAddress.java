@@ -14,6 +14,7 @@ final class PublicAddress {
     /** What a parameter with somebody's key is called. */
     private static final Pattern SECRET = Pattern.compile("(?i)(.*[_.-])?(key|sig|sid|pass|pwd|hash|code|auth|user|username|login|e-?mail|jwt|ticket|otp|pin)([_.-].*)?"
             + "|.*(token|secret|signature|password|session|sessid|apikey|authorization|credential|hmac).*");
+    private static final Pattern PASSWORD = Pattern.compile("//[^/?#:@]*:[^/?#@]*@");
     private static final Pattern UUID = Pattern.compile("(?i).*[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}.*");
     private static final int SHORTEST_KEY = 12, LONG = 20;
 
@@ -26,12 +27,12 @@ final class PublicAddress {
         Matcher m = PARTS.matcher(url);
         if (!m.matches()) return null;
         String host = m.group(2).substring(m.group(2).lastIndexOf('@') + 1), path = m.group(3).replaceAll(";[^/]*", "");
-        if (namesHome(host, NUMBERS_IN_HOST)) return null;
+        if (namesHome(host, NUMBERS_IN_HOST) || namesKey(plain(path))) return null;
         for (String part : path.split("/")) if (!mayBeSeen(plain(part))) return null;
         StringBuilder query = new StringBuilder();
         if (m.group(4) != null) for (String one : m.group(4).substring(1).split("&")) {
             String[] said = one.split("=", 2);
-            boolean secret = said.length > 1 && SECRET.matcher(plain(said[0])).matches() || !mayBeSeen(plain(said[0])) || said.length > 1 && !mayBeSeen(plain(said[1]));
+            boolean secret = said.length > 1 && SECRET.matcher(plain(said[0])).matches() || !mayBeSeen(plain(said[0])) || said.length > 1 && (!mayBeSeen(plain(said[1])) || namesKey(plain(said[1])));
             if (!secret && !one.isEmpty()) query.append(query.length() == 0 ? '?' : '&').append(one);
         }
         String place = m.group(5) == null ? "" : m.group(5);
@@ -45,6 +46,15 @@ final class PublicAddress {
         for (String word : text.split("[^\\p{L}\\p{N}]+")) if (isKey(word)) return false;
         for (String word : text.split("\\s+")) if (Urls.isWeb(word) && PrivateAddress.isHome(word)) return false;
         return true;
+    }
+
+    /** An address inside another may have a "token=" or a password of its own. */
+    private static boolean namesKey(String text) {
+        for (String part : text.split("[?&;#/]")) {
+            String[] said = part.split("=", 2);
+            if (said.length > 1 && SECRET.matcher(said[0]).matches()) return true;
+        }
+        return PASSWORD.matcher(text).find();
     }
 
     /** Words, years and "S01E05" change little between small letters, capitals and digits; what a machine has rolled does so all the time. */

@@ -62,6 +62,22 @@ public class SavedFileTest {
         assertEquals(List.of("channel 5 @ a.example # "), file.favourites);
     }
 
+    /** What a browser makes an address at home of, though it does not look like one. */
+    @Test
+    public void norInAnotherWayToWriteIt() {
+        for (String url : new String[]{"http://192.168.0.%31/", "http://192.168.0.\uff11/", "http://192.168.0\u30021/", "http://nas.loc%61l/", "http://nas.loc\u00adal/", "http://192.168.0.1\u200b/"}) assertNull(url, PublicAddress.of(url));
+        for (String url : new String[]{"https://m\u00fcnchen.example/", "https://xn--mnchen-3ya.example/", "https://a_b.example/"}) assertEquals(url, PublicAddress.of(url));
+    }
+
+    @Test
+    public void norOneFurtherIn() {
+        for (String url : new String[]{"https://a.example/go?day=1&next=%2Flive%3Ftoken%3Dabc", "https://a.example/go?day=1&next=https%3A%2F%2Fme%3Aword%40b.example%2F", "https://a.example/go?day=1&page=2;token=abc"}) {
+            assertEquals(url, "https://a.example/go?day=1", PublicAddress.of(url));
+        }
+        for (String url : new String[]{"https://a.example/token=abc/live", "https://a.example/through/https://me:word@b.example/"}) assertNull(url, PublicAddress.of(url));
+        for (String url : new String[]{"https://a.example/@channel/live", "https://a.example/go?next=%2Flive%3Fday%3D1", "https://a.example/page=2/"}) assertEquals(url, PublicAddress.of(url));
+    }
+
     @Test
     public void nobodysKey() {
         for (Map.Entry<String, String> one : Map.of(
