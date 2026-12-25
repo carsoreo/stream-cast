@@ -55,7 +55,9 @@ public final class Title {
     /** When it begins, in minutes of the day, where it was written next to a match; else -1. */
     final int time;
     /** Of the two sides in either order, or of the whole. */
-    private final Collection<String> names;
+    private final String key;
+    /** It names one thing: two sides, or words enough. */
+    private final boolean says;
     private final boolean sides;
     /** What stands behind the names: "Court 2", "Highlights". */
     final Set<String> behind;
@@ -65,7 +67,8 @@ public final class Title {
         this.topic = topic;
         this.match = match;
         this.time = time;
-        this.names = names;
+        key = String.join(" / ", names);
+        says = sides || telling(key).size() >= ENOUGH_WORDS;
         this.sides = sides;
         this.behind = behind;
     }
@@ -171,17 +174,16 @@ public final class Title {
 
     /** By the words alone. Those in a side, or in the title of something that is no match, have to be the same and in the same order. */
     Likeness likeness(Title other) {
-        if (sides != other.sides || key().isEmpty() || !key().equals(other.key())) return Likeness.DIFFERENT;
-        return says() ? Likeness.SAME : Likeness.SAME_WORDS;
+        if (sides != other.sides || key.isEmpty() || !key.equals(other.key)) return Likeness.DIFFERENT;
+        return says ? Likeness.SAME : Likeness.SAME_WORDS;
     }
 
-    /** It names one thing: two sides, or words enough. */
     boolean says() {
-        return sides || telling(key()).size() >= ENOUGH_WORDS;
+        return says;
     }
 
     String key() {
-        return String.join(" / ", names);
+        return key;
     }
 
     /**

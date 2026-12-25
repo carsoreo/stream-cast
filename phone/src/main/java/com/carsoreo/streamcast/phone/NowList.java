@@ -84,6 +84,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     private final Map<String, Long> ids = new HashMap<>();
     private final Runnable show = this::show;
     private List<Line> lines = List.of();
+    private Saved saved;
     private boolean open, allShown, touched, soon;
     /** Somebody wants it on mobile data too, until the network is another. */
     private boolean allowed;
@@ -108,6 +109,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         this.activity = activity;
         this.store = store;
         this.host = host;
+        saved = store.saved();
         onNow = store.onNow();
         rounds = new Rounds(store, onNow, this, this, this::changed);
         network = activity.getSystemService(ConnectivityManager.class);
@@ -254,9 +256,9 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         handler.removeCallbacks(show);
         soon = false;
         if (!open || touched) return;
-        Saved saved = store.saved();
+        saved = store.saved();
         boolean byPage = store.byPage(), searching = search.length() > 0;
-        lines = lines(saved, byPage, searching);
+        lines = lines(byPage, searching);
         rows.notifyDataSetChanged();
         topic.setSelected(!byPage);
         page.setSelected(byPage);
@@ -277,7 +279,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         store.keepOnNow();
     }
 
-    private List<Line> lines(Saved saved, boolean byPage, boolean searching) {
+    private List<Line> lines(boolean byPage, boolean searching) {
         List<Line> lines = new ArrayList<>();
         Set<String> urls = new LinkedHashSet<>(), with = new LinkedHashSet<>();
         for (Saved.Page page : saved.pages) urls.add(page.url);
@@ -354,7 +356,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     /** @param but the page that need not be named, or null */
     private String names(Set<String> pages, String but) {
         List<String> names = new ArrayList<>();
-        for (Saved.Page page : store.saved().pages) if (pages.contains(page.url) && !page.url.equals(but)) names.add(page.name);
+        for (Saved.Page page : saved.pages) if (pages.contains(page.url) && !page.url.equals(but)) names.add(page.name);
         int more = names.size() - MOST_NAMES;
         return String.join(", ", more > 0 ? names.subList(0, MOST_NAMES) : names) + (more > 0 ? " +" + more : "");
     }

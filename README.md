@@ -100,7 +100,7 @@ in doubt they stay apart, so the same match may be there twice. The tests in `On
 
 The app only looks while the list is on the screen: three pages at a time, two of one site. Pictures and videos are not loaded. What plays is
 checked again after five minutes, mostly without opening its page, a saved page after ten, and a link without a stream after twenty. After
-240 pages or 200 MB in ten minutes it waits for the next ten. On mobile data it waits until you tap **Check**, and the limit is 40 MB. While
+480 pages or 200 MB in ten minutes it waits for the next ten. On mobile data it waits until you tap **Check**, and the limit is 40 MB. While
 the phone passes a stream on to the TV, it looks for nothing. **Reload** starts from the beginning.
 
 ### Advertising

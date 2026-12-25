@@ -228,6 +228,13 @@ public class OnNowTest {
         Title.of("x ".repeat(5_000));
     }
 
+    /** Forty pages with the same matches: the list is put together again with every stream that is found. */
+    @Test(timeout = 20_000)
+    public void manyPagesTakeNoTime() {
+        for (int i = 0; i < 400; i++) now.plays(way("https://p" + i + ".example/", "North - South", i % 3 == 0 ? "Football" : i % 3 == 1 ? "LIVE FOOTBALL" : "Basketball", 0));
+        for (int i = 0; i < 50; i++) assertEquals(2, now.entries(NOW).size());
+    }
+
     @Test
     public void whatIsKept() {
         now.plays(way(A, "North - South", "Football", 0));

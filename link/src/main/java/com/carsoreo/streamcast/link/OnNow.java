@@ -5,6 +5,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -41,12 +42,23 @@ public final class OnNow {
         /** The saved pages it was found from. */
         public final Set<String> pages;
         final Title title;
+        /** Of what stands around the title: whether it is women's or juniors', which round, which sport. */
+        private final Set<String> apart, numbers, telling;
 
         public Way(String url, String from, String name, String topic, boolean live, int height, long ms, long seen, Collection<String> pages) {
+            this(url, from, name, topic, live, height, ms, seen, pages, null);
+        }
+
+        /** @param before one with the same words, or null: to take them apart takes a while */
+        private Way(String url, String from, String name, String topic, boolean live, int height, long ms, long seen, Collection<String> pages, Way before) {
             this.url = url;
             this.from = from;
             this.name = name;
-            title = Title.of(name);
+            title = before != null ? before.title : Title.of(name);
+            String about = topic + " " + title.topic;
+            apart = before != null ? before.apart : Title.settingApart(Title.words(about));
+            numbers = before != null ? before.numbers : Title.numbers(Title.words(about));
+            telling = before != null ? before.telling : Title.telling(about);
             this.topic = topic;
             this.live = live;
             this.height = height;
@@ -57,20 +69,16 @@ public final class OnNow {
 
         /** The same page, looked at again. */
         public Way seen(boolean live, int height, long ms, long now) {
-            return new Way(url, from, name, topic, live, height, ms, now, pages);
+            return new Way(url, from, name, topic, live, height, ms, now, pages, this);
         }
 
         private Way with(Collection<String> pages) {
-            return new Way(url, from, name, topic, live, height, ms, seen, pages);
+            return new Way(url, from, name, topic, live, height, ms, seen, pages, this);
         }
 
         /** The site's heading, or else the one inside the title. */
         String belongsTo() {
             return title.topic.isEmpty() ? topic : title.topic;
-        }
-
-        private String about() {
-            return topic + " " + title.topic;
         }
     }
 
@@ -84,11 +92,13 @@ public final class OnNow {
         /** The best first. */
         public final List<Way> ways;
         final String key;
+        private final String order;
 
         private Entry(List<Way> found, List<Way> ways, boolean favourite) {
             Way first = found.get(0);
             id = first.url;
             title = first.title.text;
+            order = inOrder(title);
             key = key(first);
             match = first.title.match;
             String belongs = "";
@@ -142,6 +152,8 @@ public final class OnNow {
     private static final long FAILED_MS = 6 * 3_600_000L;
     /** Sites round it differently. */
     private static final long SAME_LENGTH_MS = 2_000;
+    /** By then a failure may be forgotten. */
+    private static final long ENTRIES_MS = 60_000;
     private static final int TIME_ZONE_STEP = 15;
     private static final Set<String> CHANNEL_WORDS = Set.of("tv", "channel", "channels", "kanal", "canal", "radio", "news");
 
@@ -149,6 +161,9 @@ public final class OnNow {
     /** By page and by site: when it last worked on the TV, or with a minus, when it failed. */
     private final Map<String, Long> tried = new LinkedHashMap<>();
     private final Set<String> favourites = new LinkedHashSet<>();
+    /** Put together from the ways, until one changes. */
+    private List<Entry> entries;
+    private long entriesAt;
 
     /** Empty when there is nothing, or nothing that can be read. Leaves out what is too old to be worth a look. */
     public static OnNow parse(String json, long now) {
@@ -207,11 +222,12 @@ public final class OnNow {
             way = (better ? way : before.seen(way.live, way.height, way.ms, way.seen)).with(pages);
         }
         ways.put(way.url, way);
+        entries = null;
     }
 
     /** Nothing plays there any more. */
     public void gone(String url) {
-        ways.remove(url);
+        if (ways.remove(url) != null) entries = null;
     }
 
     /** The saved page no longer leads there. */
@@ -220,6 +236,7 @@ public final class OnNow {
         if (way == null || !way.pages.contains(page)) return;
         Set<String> pages = new LinkedHashSet<>(way.pages);
         pages.remove(page);
+        entries = null;
         if (pages.isEmpty()) ways.remove(url);
         else ways.put(url, way.with(pages));
     }
@@ -231,6 +248,7 @@ public final class OnNow {
 
     /** What became of it on the TV. */
     public void tried(String url, boolean worked, long now) {
+        entries = null;
         for (String key : new String[]{url, Urls.host(url)}) {
             tried.remove(key);
             tried.put(key, worked ? now : -now);
@@ -243,6 +261,7 @@ public final class OnNow {
     }
 
     public void favourite(Entry entry, boolean now) {
+        entries = null;
         if (now) favourites.add(entry.key);
         else favourites.remove(entry.key);
     }
@@ -264,20 +283,18 @@ public final class OnNow {
         if (lengths && !equal) return false;
         if (words == Title.Likeness.SAME_WORDS && !(equal && Title.telling(a.title.key()).size() > 1)) return false;
         // Women and men, first and second team, the match and its highlights.
-        List<String> aboutA = Title.words(a.about()), aboutB = Title.words(b.about());
-        if (!Title.settingApart(aboutA).equals(Title.settingApart(aboutB)) || !a.title.behind.equals(b.title.behind)) return false;
-        Set<String> numbersA = Title.numbers(aboutA), numbersB = Title.numbers(aboutB);
-        if (!numbersA.isEmpty() && !numbersB.isEmpty() && !numbersA.equals(numbersB)) return false;
+        if (!a.apart.equals(b.apart) || !a.title.behind.equals(b.title.behind)) return false;
+        if (!a.numbers.isEmpty() && !b.numbers.isEmpty() && !a.numbers.equals(b.numbers)) return false;
         // Two clubs may meet in two sports on one evening. One site has its reasons for two headings.
-        if (!Collections.disjoint(a.pages, b.pages) && !Title.topicKey(a.topic).equals(Title.topicKey(b.topic))) return false;
-        Set<String> topicA = Title.telling(a.about()), topicB = Title.telling(b.about());
-        if (!topicA.isEmpty() && !topicB.isEmpty() && Collections.disjoint(topicA, topicB)) return false;
+        if (!a.topic.equals(b.topic) && !Collections.disjoint(a.pages, b.pages) && !Title.topicKey(a.topic).equals(Title.topicKey(b.topic))) return false;
+        if (!a.telling.isEmpty() && !b.telling.isEmpty() && Collections.disjoint(a.telling, b.telling)) return false;
         if (a.title.time < 0 || b.title.time < 0 || a.title.time == b.title.time) return true;
         // Another time on another page may be another time zone.
         return Collections.disjoint(a.pages, b.pages) && (a.title.time - b.title.time) % TIME_ZONE_STEP == 0;
     }
 
     public List<Entry> entries(long now) {
+        if (entries != null && Math.abs(now - entriesAt) < ENTRIES_MS) return new ArrayList<>(entries);
         Map<String, List<Way>> alike = new LinkedHashMap<>();
         for (Way way : ways.values()) alike.computeIfAbsent(way.title.key(), k -> new ArrayList<>()).add(way);
         List<Entry> entries = new ArrayList<>();
@@ -286,7 +303,9 @@ public final class OnNow {
             best.sort(Comparator.comparingLong((Way way) -> rank(way, now)).reversed().thenComparing(Comparator.comparingInt((Way way) -> way.height).reversed()));
             entries.add(new Entry(one, best, favourites.contains(key(one.get(0)))));
         }
-        return entries;
+        this.entries = entries;
+        entriesAt = now;
+        return new ArrayList<>(entries);
     }
 
     /** What worked last comes first, what failed a short time ago last. */
@@ -299,18 +318,25 @@ public final class OnNow {
     /** One that fits two others which do not fit each other belongs to either: nobody knows to which, so it stays alone. */
     private static List<List<Way>> together(List<Way> ways) {
         int n = ways.size();
-        boolean[][] same = new boolean[n][n];
-        for (int i = 0; i < n; i++) for (int j = 0; j < i; j++) same[i][j] = same[j][i] = same(ways.get(i), ways.get(j));
-        boolean[] torn = new boolean[n];
-        for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) for (int k = 0; k < j; k++) torn[i] |= same[i][j] && same[i][k] && !same[j][k];
+        BitSet[] same = new BitSet[n];
+        for (int i = 0; i < n; i++) (same[i] = new BitSet(n)).set(i);
+        for (int i = 0; i < n; i++) for (int j = 0; j < i; j++) if (same(ways.get(i), ways.get(j))) {
+            same[i].set(j);
+            same[j].set(i);
+        }
+        BitSet torn = new BitSet(n), taken = new BitSet(n);
+        for (int i = 0; i < n; i++) for (int j = same[i].nextSetBit(0); j >= 0 && !torn.get(i); j = same[i].nextSetBit(j + 1)) {
+            BitSet missing = (BitSet) same[i].clone();
+            missing.andNot(same[j]);
+            if (!missing.isEmpty()) torn.set(i);
+        }
         List<List<Way>> all = new ArrayList<>();
-        boolean[] taken = new boolean[n];
         for (int i = 0; i < n; i++) {
-            if (taken[i]) continue;
+            if (taken.get(i)) continue;
             List<Way> one = new ArrayList<>(List.of(ways.get(i)));
             for (int j = i + 1; j < n; j++) {
-                if (torn[i] || torn[j] || !same[i][j]) continue;
-                taken[j] = true;
+                if (torn.get(i) || torn.get(j) || !same[i].get(j)) continue;
+                taken.set(j);
                 one.add(ways.get(j));
             }
             all.add(one);
@@ -326,8 +352,8 @@ public final class OnNow {
      */
     public List<Group> groups(Saved saved, boolean byPage, String search, long now) {
         List<Entry> entries = entries(now);
-        entries.removeIf(entry -> !fits(entry, saved, search));
-        entries.sort(Comparator.comparing((Entry entry) -> !entry.live()).thenComparing(entry -> inOrder(entry.title)).thenComparing(entry -> entry.id));
+        if (!Title.words(search).isEmpty()) entries.removeIf(entry -> !fits(entry, saved, search));
+        entries.sort(Comparator.comparing((Entry entry) -> !entry.live()).thenComparing(entry -> entry.order).thenComparing(entry -> entry.id));
         Group favourites = new Group(Kind.FAVOURITES, "");
         Map<String, Group> some = byPage ? new LinkedHashMap<>() : new TreeMap<>();
         if (byPage) for (Saved.Page page : saved.pages) some.put(page.url, new Group(Kind.PAGE, page.url));

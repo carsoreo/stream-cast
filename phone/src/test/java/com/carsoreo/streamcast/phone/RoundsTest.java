@@ -338,7 +338,7 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
 
     @Test
     public void limitsForPagesDataAndMemory() {
-        String[] pages = new String[400];
+        String[] pages = new String[600];
         for (int i = 0; i < pages.length; i++) pages[i] = "p" + i + ".example/";
         save(pages);
         run();
