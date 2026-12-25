@@ -151,6 +151,12 @@ public final class Title {
         return new String[]{name, String.join(" ", rest)};
     }
 
+    /** "FC Barcelona" is "barcelona", for pages that leave the letters out. */
+    static String withoutClub(String name) {
+        List<String> words = words(name);
+        return words.isEmpty() ? "" : club(words)[0];
+    }
+
     public static Title of(String said) {
         String whole = said == null ? "" : said.replaceAll("[\\s\\u00a0]+", " ").trim();
         if (whole.length() > LONGEST) whole = whole.substring(0, LONGEST).trim();

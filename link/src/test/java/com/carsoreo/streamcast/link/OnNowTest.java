@@ -380,6 +380,10 @@ public class OnNowTest {
         now.marks.remove("wolves");
         assertEquals("a topic too", "FAVOURITES[Lake Bears - River Wolves]", groups(false, "").substring(0, 37));
         now.marks.remove("Hockey");
+        assertTrue(now.marks.add("FC Hill"));
+        assertEquals("other pages leave the FC out", "FAVOURITES[River Wolves vs Hill Foxes, Wolverhampton vs Hill]", groups(false, "").substring(0, 61));
+        now.marks.remove("Hill");
+        assertTrue(now.marks.words().isEmpty());
         now.marks.add("river wolves hill");
         assertEquals("each name by itself, and the words in their order", "Ice Hockey", groups(false, "").substring(0, 10));
         assertEquals(List.of("River Wolves", "Hill Foxes"), now.entries(NOW).get(1).teams);

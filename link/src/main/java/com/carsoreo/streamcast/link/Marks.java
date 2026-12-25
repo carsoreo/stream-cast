@@ -105,19 +105,19 @@ public final class Marks {
 
     /** @return false when there is no word in it, or it is there already */
     public boolean add(String word) {
-        String letters = letters(word), shown = word.trim();
+        String letters = Title.withoutClub(word), shown = word.trim();
         if (letters.isEmpty() || shown.length() > LONGEST_WORD || words.size() >= MOST || words.putIfAbsent(letters, shown) != null) return false;
         changed.run();
         return true;
     }
 
     public void remove(String word) {
-        words.remove(letters(word));
+        words.remove(Title.withoutClub(word));
         changed.run();
     }
 
     public boolean has(String word) {
-        return words.containsKey(letters(word));
+        return words.containsKey(Title.withoutClub(word));
     }
 
     /** Those that one of its names, or its topic, has as whole words. */
