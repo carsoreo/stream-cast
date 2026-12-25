@@ -167,7 +167,7 @@ public class OnNowTest {
     public void groupsInTheWordsOfTheSites() {
         now.plays(way(A, "North - South", "Football", 0));
         now.plays(way(B, "South vs North", "", 0));
-        now.plays(way(B, "East - West", "LIVE FOOTBALL", 0));
+        now.plays(way(B, "East - West", "FOOTBALL", 0));
         now.plays(way(B, "Upper vs Lower", "", 0));
         now.plays(way(C, "The Long Clip", "", 60_000));
         now.plays(way(A, "Channel 5", "", 0));
@@ -213,6 +213,8 @@ public class OnNowTest {
         assertEquals("[Channel 5, Channels]", java.util.Arrays.toString(Title.apart("Channels · Channel 5", "Channels")));
         assertEquals("[Eagle Nest · Link 1, ]", java.util.Arrays.toString(Title.apart("Eagle Nest · Link 1", "Eagle Nest")));
         assertEquals("[Eagle Nest, Animals]", java.util.Arrays.toString(Title.apart("Eagle Nest", "Animals")));
+        assertEquals("[Channel 5, CHANNELS]", java.util.Arrays.toString(Title.apart("LIVE CHANNELS · Channel 5", "LIVE CHANNELS")));
+        assertEquals("[Eagle Nest, Live now]", java.util.Arrays.toString(Title.apart("Eagle Nest", "Live now")));
         assertEquals("[Films, ]", java.util.Arrays.toString(Title.apart("Films", "Films")));
     }
 

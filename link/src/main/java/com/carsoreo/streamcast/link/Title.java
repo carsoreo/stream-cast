@@ -222,8 +222,9 @@ public final class Title {
      * @return the name and the topic
      */
     public static String[] apart(String name, String topic) {
-        if (topic.isEmpty() || !name.startsWith(topic + " · ")) return new String[]{name, name.equals(topic) ? "" : topic};
+        String later = topic.replaceFirst("(?i)^live\\s+", ""), shown = isTopic(later) ? later : topic;          // that it is live is said anyway
+        if (topic.isEmpty() || !name.startsWith(topic + " · ")) return new String[]{name, name.equals(topic) ? "" : shown};
         String rest = name.substring(topic.length() + 3);
-        return topicKey(rest).isEmpty() ? new String[]{name, ""} : new String[]{rest, topic};
+        return topicKey(rest).isEmpty() ? new String[]{name, ""} : new String[]{rest, shown};
     }
 }

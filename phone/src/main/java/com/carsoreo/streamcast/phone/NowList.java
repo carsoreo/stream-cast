@@ -334,7 +334,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         List<CharSequence> what = new ArrayList<>();
         // With several pages somebody may want to choose.
         List<OnNow.Way> ways = entry.ways.size() > 1 ? entry.ways : List.of();
-        for (OnNow.Way way : ways) what.add(Urls.host(way.url) + (way.height > 0 ? "  ·  " + activity.getString(R.string.lines, way.height) : "") + "\n" + names(way.pages, null));
+        for (OnNow.Way way : ways) what.add(Urls.host(way.url) + (way.height > 0 ? "  ·  " + activity.getString(R.string.lines, way.height) : "") + "\n" + names(way.pages));
         what.add(activity.getString(R.string.open_page_only));
         what.add(activity.getString(entry.favourite ? R.string.not_on_top : R.string.keep_on_top));
         new AlertDialog.Builder(activity).setTitle(entry.title).setItems(what.toArray(new CharSequence[0]), (d, at) -> {
@@ -353,10 +353,9 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         return true;
     }
 
-    /** @param but the page that need not be named, or null */
-    private String names(Set<String> pages, String but) {
+    private String names(Set<String> pages) {
         List<String> names = new ArrayList<>();
-        for (Saved.Page page : saved.pages) if (pages.contains(page.url) && !page.url.equals(but)) names.add(page.name);
+        for (Saved.Page page : saved.pages) if (pages.contains(page.url)) names.add(page.name);
         int more = names.size() - MOST_NAMES;
         return String.join(", ", more > 0 ? names.subList(0, MOST_NAMES) : names) + (more > 0 ? " +" + more : "");
     }
@@ -368,8 +367,9 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         if (line.group.kind != OnNow.Kind.TOPIC && !entry.topic.isEmpty()) words.add(entry.topic);
         if (entry.height() > 0) words.add(activity.getString(R.string.lines, entry.height()));
         words.add(ago(now() - entry.seen()));
-        String pages = names(entry.pages(), line.group.kind == OnNow.Kind.PAGE ? line.group.name : null);
-        if (!pages.isEmpty()) words.add(pages);
+        int others = entry.pages().size() - 1;
+        if (line.group.kind != OnNow.Kind.PAGE) words.add(names(entry.pages()));
+        else if (others > 0) words.add("+" + others);          // where it is said already
         return String.join("  ·  ", words);
     }
 
@@ -384,7 +384,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
             case TOPIC:
                 return group.name;
             case PAGE:
-                return names(Set.of(group.name), null);
+                return names(Set.of(group.name));
             case FAVOURITES:
                 return activity.getString(R.string.favourites);
             case MATCHES:

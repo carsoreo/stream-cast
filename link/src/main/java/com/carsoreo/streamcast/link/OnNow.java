@@ -13,6 +13,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -370,7 +371,8 @@ public final class OnNow {
                 String name = kind == Kind.TOPIC ? entry.topic : "";
                 Group group = some.computeIfAbsent(kind.ordinal() + Title.topicKey(name), k -> new Group(kind, name));
                 group.entries.add(entry);
-                if (name.length() < group.name.length()) group.name = name;          // "Football" before "LIVE FOOTBALL"
+                // "Football" before "Football today" and "FOOTBALL".
+                if (name.length() < group.name.length() || name.length() == group.name.length() && !name.equals(name.toUpperCase(Locale.ROOT))) group.name = name;
             }
         }
         List<Group> groups = new ArrayList<>(some.values());
