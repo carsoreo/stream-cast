@@ -45,7 +45,7 @@ public final class OnNow {
         public final long starts;
         /** The saved pages it was found from. */
         public final Set<String> pages;
-        /** A heading further up that names the sport; may be empty. */
+        /** Headings further up, see {@link Title#over}; may be empty. */
         public final String over;
         final Title title;
         /** What it belongs to, by the heading and by the title. */
@@ -69,7 +69,7 @@ public final class OnNow {
             String about = topic + " · " + (title.around.length() > LONGEST_AROUND ? title.topic : title.around);
             topics = known ? before.topics : topics(topic, title);
             sports = known ? before.sports : Sport.in(about + " · " + over);
-            apart = known ? before.apart : Title.settingApart(topic + " · " + title.around);
+            apart = known ? before.apart : Title.settingApart(topic + " · " + title.around + " · " + over);
             numbers = known ? before.numbers : Title.numbers(about);
             telling = known ? before.telling : Title.telling(about);
             this.topic = topic;
@@ -96,7 +96,7 @@ public final class OnNow {
             return new Way(url, from, name, topic, over, live, height, ms, seen, starts, pages, this);
         }
 
-        /** @param over a heading further up that names the sport */
+        /** @param over headings further up, see {@link Title#over} */
         public Way under(String over) {
             return new Way(url, from, name, topic, over, live, height, ms, seen, starts, pages, this);
         }

@@ -185,9 +185,10 @@ public final class Title {
         if (further.find()) {
             behind = right.substring(further.end()).replaceAll("[\\s)\\]]+$", "");
             right = right.substring(0, further.start());
-            if (Sport.isCompetition(behind) || onlySetsApart(behind)) {
+            boolean belongs = Sport.isCompetition(behind) || LETTER.matcher(behind).matches();
+            if (belongs || onlySetsApart(behind)) {
                 // It says what they belong to: that is a topic, wherever it stands.
-                if (Sport.isCompetition(behind)) {
+                if (belongs) {
                     text = rest.substring(Math.max(0, cut), end + further.start()).trim();
                     if (!isTopic(topic)) topic = behind;
                 }
@@ -349,13 +350,19 @@ public final class Title {
         return heading != null && isTopic(heading) && !of(heading).certain ? heading : "";
     }
 
-    /** The sport that the first links on the way, or the headings above them, name; else empty. */
-    public static String over(List<String> way, String heading, String over) {
+    /** What the first links on the way, and the headings above them, say about the sport, or women and juniors; else empty. */
+    public static String over(List<String> way, String topic, String heading, String over) {
         List<String> all = new ArrayList<>(way.subList(0, way.size() - 1));
         Collections.reverse(all);
         all.addAll(List.of(heading, over));
-        for (String one : all) if (isTopic(one) && !Sport.in(one).isEmpty() && !of(one).certain) return one;
-        return "";
+        return telling(all, topic);
+    }
+
+    /** Those of these headings that name a sport or set something apart, in one line. */
+    static String telling(List<String> headings, String but) {
+        List<String> some = new ArrayList<>();
+        for (String one : headings) if (!one.equals(but) && !some.contains(one) && !of(one).certain && (!Sport.in(one).isEmpty() || !settingApart(one).isEmpty())) some.add(one);
+        return String.join(" · ", some);
     }
 
     /**

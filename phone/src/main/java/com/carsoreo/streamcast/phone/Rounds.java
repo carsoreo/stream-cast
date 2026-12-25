@@ -384,14 +384,14 @@ final class Rounds {
         List<OnNow.Way> soon = new ArrayList<>();
         for (LinkScan.Row row : source.scan == null ? List.<LinkScan.Row>of() : source.scan.soon(phone.now())) {
             String[] said = said(row, true, "");
-            if (Title.saysSomething(said[0])) soon.add(new OnNow.Way(row.url, source.scan.from(row), said[0], said[1], true, 0, 0, phone.now(), List.of(source.page)).under(over(row, true)).starting(row.starts));
+            if (Title.saysSomething(said[0])) soon.add(new OnNow.Way(row.url, source.scan.from(row), said[0], said[1], true, 0, 0, phone.now(), List.of(source.page)).under(over(row, true, said[1])).starting(row.starts));
         }
         onNow.soon(source.page, soon);
     }
 
-    /** What names the sport above the topic. */
-    private static String over(LinkScan.Row row, boolean own) {
-        return own ? Title.over(row.names(), row.top().heading, row.top().over) : "";
+    /** What stands above the topic. */
+    private static String over(LinkScan.Row row, boolean own, String topic) {
+        return own ? Title.over(row.names(), topic, row.top().heading, row.top().over) : "";
     }
 
     /** @return the name and the topic */
@@ -422,7 +422,7 @@ final class Rounds {
         boolean own = source.scan.own(row);
         String[] said = said(row, own, row.among.title);
         onNow.plays(new OnNow.Way(row.url, source.scan.from(row), said[0], said[1], live(row.item), height(row.item), length(row.item),
-                one == null ? phone.now() : one.at, List.of(source.page)).under(over(row, own)).starting(row.starts));
+                one == null ? phone.now() : one.at, List.of(source.page)).under(over(row, own, said[1])).starting(row.starts));
     }
 
     private void over(Source source) {

@@ -139,6 +139,8 @@ public class OnNowTest {
         assertFalse(same(under(league, "Cricket"), football));
         assertFalse("two leagues", same(under(league, "Football"), under(way(B, "North - South", "Second Division", 0), "Football")));
         assertFalse(same(under(league, "Football"), way(B, "North - South", "Women's Football", 0)));
+        assertFalse(same(under(league, "Football · Women"), football));
+        assertFalse(same(under(way(A, "North - South", "Ice Hockey", 0), "Women"), way(B, "North - South", "Ice Hockey", 0)));
         now.plays(league);
         now.plays(football);
         now.plays(way(B, "Left - Right", "Football", 0));
@@ -168,6 +170,8 @@ public class OnNowTest {
                 {"Football Group C", "Football Group D"}, {"Nations League A", "Nations League B"}};
         for (String[] one : two) assertFalse(one[0], same("North - South", one[0], "North - South", one[1]));
         String[][] same = {{"Rugby League", "Rugby"}, {"Hockey", "Ice Hockey"}, {"Fútbol", "Fussball"}, {"Soccer", "Futebol"}, {"Group C", ""}, {"Group B", ""}, {"World Cup Group C", "World Cup"}};
+        assertTrue(same("North vs South | Group C", "North vs South"));
+        assertFalse(same("North vs South | Group C", "North vs South (Group D)"));
         for (String[] one : same) assertTrue(one[0], same("North - South", one[0], "North - South", one[1]));
         assertFalse(same("Group C: North vs South", "Group D: North vs South"));
         assertFalse("the second team", same("North - South", "Football B", "North - South", "Football"));
@@ -460,9 +464,9 @@ public class OnNowTest {
         assertEquals("Eagle Nest", Title.of(List.of("Animals", "Eagle Nest", "HD"), "Eagle Nest live - Example"));
         assertEquals("nobody knows which", "Animals · Server Two", Title.of(List.of("Animals", "Nests", "Server Two"), "Player"));
         assertEquals("Eagle Nest - Example", Title.of(List.of("Link 1"), "Eagle Nest - Example"));
-        assertEquals("Football", Title.over(List.of("Football", "Premier League", "North - South"), "Sports", ""));
-        assertEquals("Football", Title.over(List.of("North - South"), "Premier League", "Football"));
-        assertEquals("", Title.over(List.of("North - South"), "Premier League", ""));
+        assertEquals("Football", Title.over(List.of("Football", "Premier League", "North - South"), "Premier League", "Sports", ""));
+        assertEquals("Football · Women", Title.over(List.of("North - South"), "Premier League", "Premier League", "Football · Women"));
+        assertEquals("", Title.over(List.of("North - South"), "Football", "Football", ""));
         for (String no : new String[]{"Today", "Friday, 25 December", "Live now", "19:00", "", "North - South", "One of those headings that go on for ever and say nothing"}) assertEquals(no, "", Title.topic(List.of("East - West"), "", no));
         for (String yes : new String[]{"Films", "News", "Sport", "Ligue 1", "Фильмы", "映画"}) assertEquals(yes, Title.topic(List.of("East - West"), "", yes));
     }

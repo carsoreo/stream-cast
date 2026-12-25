@@ -61,7 +61,8 @@ public class PageLinksTest {
     @Test
     public void theHeadings() {
         assertEquals(" < ", under());
-        assertEquals("Premier League < Football", under("Premier League", "Football", "Football of the world"));
+        assertEquals("Premier League < Football · Women's sport", under("Premier League", "Football", "Women's sport", "More to see"));
+        assertEquals("Football < Women", under("Football", "Women"));
         assertEquals("the day is no topic", "Football < ", under("Friday", "Football"));
         assertEquals("only what surely is one", "Friday < ", under("Friday", "Latest news"));
         assertEquals("Films < ", under("Films", "More to see"));

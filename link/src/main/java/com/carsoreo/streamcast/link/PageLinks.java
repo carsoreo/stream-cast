@@ -21,7 +21,7 @@ public final class PageLinks {
         public final String name;
         /** The words above it and its neighbours, empty when there are none. */
         public final String heading;
-        /** A heading further up that names the sport, such as "Football" over "Premier League"; empty when there is none. */
+        /** Headings further up that name the sport, or women's or juniors', such as "Football" over "Premier League"; empty when there are none. */
         public final String over;
         /** When it begins, 0 when the page does not say so in a way that cannot be misread. */
         public final long starts;
@@ -116,11 +116,13 @@ public final class PageLinks {
         List<String> headings = new ArrayList<>();
         JSONArray all = said.optJSONArray("headings");
         for (int i = 0; all != null && i < all.length(); i++) headings.add(name(all.optString(i)));
-        String heading = headings.isEmpty() ? "" : headings.get(0), over = "";
-        for (int i = headings.size() - 1; i > 0; i--) if (!Sport.in(headings.get(i)).isEmpty()) over = headings.get(i);
+        String heading = headings.isEmpty() ? "" : headings.remove(0);
         // "Football", and below it "Today".
-        boolean says = Title.isTopic(heading);
-        return new Link(url, name, says || over.isEmpty() ? heading : over, says ? over : "", Math.max(0, said.optLong("starts")));
+        if (!Title.isTopic(heading)) for (String further : headings) if (!Sport.in(further).isEmpty()) {
+            heading = further;
+            break;
+        }
+        return new Link(url, name, heading, Title.telling(headings, heading), Math.max(0, said.optLong("starts")));
     }
 
     /** Whether two addresses are one page. */
