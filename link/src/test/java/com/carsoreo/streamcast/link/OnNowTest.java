@@ -248,6 +248,11 @@ public class OnNowTest {
         Title.of("x ".repeat(5_000));
     }
 
+    @Test(timeout = 1_000)
+    public void aPageMayCallItselfAnything() {
+        for (String odd : new String[]{"- ", "·", "-", "live "}) Title.of("x" + odd.repeat(20_000) + "x vs y");
+    }
+
     /** Forty pages with the same matches: the list is put together again with every stream that is found. */
     @Test(timeout = 20_000)
     public void manyPagesTakeNoTime() {

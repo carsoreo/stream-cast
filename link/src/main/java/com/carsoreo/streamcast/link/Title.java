@@ -47,6 +47,8 @@ public final class Title {
     private static final Pattern QUALITY = Pattern.compile("(?i)[\\s|,\\-–—·(\\[]+(?:f?hd|uhd|[48]k|\\d{3,4}p)[)\\]\\s]*$");
     /** Longer than that, it is a sentence with a dash in it. */
     private static final int LONGEST_SIDE = 45, LONGEST_TOPIC = 40;
+    /** The title of a page may be as long as it likes; two links together are shorter than this. */
+    private static final int LONGEST = 300;
     private static final int ENOUGH_WORDS = 3;
 
     /** To show: without the time and the "Watch" around the names of a match. */
@@ -81,6 +83,7 @@ public final class Title {
 
     public static Title of(String said) {
         String whole = said == null ? "" : said.replaceAll("[\\s\\u00a0]+", " ").trim();
+        if (whole.length() > LONGEST) whole = whole.substring(0, LONGEST).trim();
         Title pair = pair(whole);
         if (pair != null) return pair;
         String before;
