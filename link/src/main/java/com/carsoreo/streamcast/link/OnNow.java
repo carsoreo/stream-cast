@@ -53,6 +53,8 @@ public final class OnNow {
         /** Of what stands around the title: which sports, whether it is women's or juniors', which round, which league. */
         final Set<String> sports;
         private final Set<String> apart, numbers, telling;
+        /** It says "Football" and no more. */
+        private final boolean onlySport;
 
         public Way(String url, String from, String name, String topic, boolean live, int height, long ms, long seen, Collection<String> pages) {
             this(url, from, name, topic, "", live, height, ms, seen, 0, pages, null);
@@ -72,6 +74,7 @@ public final class OnNow {
             apart = known ? before.apart : Title.settingApart(around);
             numbers = known ? before.numbers : Title.numbers(about);
             telling = known ? before.telling : Title.telling(about);
+            onlySport = known ? before.onlySport : !telling.isEmpty() && Sport.besides(telling).isEmpty();
             this.topic = topic;
             this.live = live;
             this.height = height;
@@ -404,7 +407,7 @@ public final class OnNow {
         if (!sportsA.isEmpty() && !sportsB.isEmpty() && !Sport.fit(sportsA, sportsB)) return false;
         // "LA - NY" may be anybody: there something has to speak for it.
         boolean oneTime = a.title.time >= 0 && a.title.time == b.title.time;
-        if (a.title.isBrief() && !oneTopic && !oneTime && !starts) return false;
+        if ((a.title.brief || b.title.brief) && !oneTopic && !oneTime && !starts) return false;
         if (a.title.time < 0 || b.title.time < 0 || oneTime) return true;
         // Another time on another page may be another time zone.
         return Collections.disjoint(a.pages, b.pages) && (a.title.time - b.title.time) % TIME_ZONE_STEP == 0;
@@ -412,17 +415,17 @@ public final class OnNow {
 
     /** What stands behind the names is the same, or it is a heading elsewhere: "North vs South | NBA". */
     private static boolean behindFits(Way a, Way b, Said said) {
-        return Title.words(a.title.behind).equals(Title.words(b.title.behind)) || (a.title.behind.isEmpty() || isHeading(a, b, said)) && (b.title.behind.isEmpty() || isHeading(b, a, said));
+        return a.title.behind.equals(b.title.behind) || (a.title.behind.isEmpty() || isHeading(a, b, said)) && (b.title.behind.isEmpty() || isHeading(b, a, said));
     }
 
     /** Under another heading it would be another thing. */
     private static boolean isHeading(Way way, Way other, Said said) {
-        return said.isHeading(way.title.behind) && (other.telling.isEmpty() || !Collections.disjoint(Title.telling(way.title.behind), other.telling));
+        return said.isHeading(way.title.behindKey) && (other.telling.isEmpty() || !Collections.disjoint(way.title.behindTelling, other.telling));
     }
 
     /** One says "Football" and no more, the other has a league that is football. */
     private static boolean saysOnly(Way one, Way other, Said said) {
-        return !one.telling.isEmpty() && Sport.besides(one.telling).isEmpty() && !said.sports(other).isEmpty() && Sport.fit(one.sports, said.sports(other));
+        return one.onlySport && !said.sports(other).isEmpty() && Sport.fit(one.sports, said.sports(other));
     }
 
     public List<Entry> entries(long now) {

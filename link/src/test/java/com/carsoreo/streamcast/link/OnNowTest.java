@@ -514,6 +514,16 @@ public class OnNowTest {
         for (int i = 0; i < 50; i++) assertEquals(2, now.entries(NOW).size());
     }
 
+    /** The same with words that have to be compared with those of the others. */
+    @Test(timeout = 10_000)
+    public void norWithLeaguesAndHeadingsBehindTheNames() {
+        for (int i = 0; i < 380; i++) now.plays(way("https://p" + i + ".example/", i % 2 == 0 ? "North vs South | NBX" : "North at South", i % 3 == 0 ? "NBX" : "", 0));
+        for (int i = 0; i < 10; i++) {
+            now.plays(way("https://p" + i + ".example/", "East vs West", "Premier League", 0));
+            assertEquals(2, now.entries(NOW).size());
+        }
+    }
+
     @Test
     public void whatIsKept() {
         now.plays(way(A, "North - South", "Football", 0));

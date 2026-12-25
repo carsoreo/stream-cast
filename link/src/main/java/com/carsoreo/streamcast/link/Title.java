@@ -78,8 +78,12 @@ public final class Title {
     final boolean certain;
     /** There are when it is about sport. */
     final boolean at;
-    /** What stands behind the names: "Court 2", "Highlights". */
-    final String behind;
+    /** What stands behind the names and is no league: "Court 2". Its words, those that tell something, and as a heading. */
+    final List<String> behind;
+    final Set<String> behindTelling;
+    final String behindKey;
+    /** Both names are so short that they may be anybody: "LA - NY". */
+    final boolean brief;
     /** The two names in the order of the alphabet, also when it is not certain that there are two; else empty. */
     private final String sides;
     /** What is left out of a side: "fc" by "barcelona". */
@@ -88,18 +92,23 @@ public final class Title {
     private final String plain;
     /** What {@link #key} was in version 1.2; favorites are still known by it. */
     private final String formerKey;
+    /** It names one thing: two sides, or words enough; and whether it did for version 1.2. */
+    private final boolean says, formerlySaid;
 
     /** Of what is no match, or may be none. @param maybe the sides it would have, or null */
     private Title(String text, Title maybe) {
         this.text = text;
-        topic = belongs = around = behind = "";
-        match = certain = false;
+        topic = belongs = around = behindKey = "";
+        behind = List.of();
+        behindTelling = Set.of();
+        match = certain = brief = false;
         time = -1;
         at = maybe != null && maybe.at;
         teams = at ? maybe.teams : List.of();
         sides = maybe == null ? "" : maybe.sides;
         clubs = maybe == null ? Map.of() : maybe.clubs;
         plain = formerKey = String.join(" ", words(text));
+        says = formerlySaid = telling(plain).size() >= ENOUGH_WORDS;
     }
 
     private Title(String text, String topic, String belongs, String around, boolean match, int time, String left, String right, boolean at, String behind, String formerKey) {
@@ -111,14 +120,19 @@ public final class Title {
         certain = true;
         this.at = at;
         this.time = time;
-        this.behind = behind;
+        this.behind = words(behind);
+        behindTelling = telling(behind);
+        behindKey = topicKey(behind);
         teams = List.of(left.trim(), right.trim());
         String[] a = club(words(left)), b = club(words(right));
         boolean one = a[0].equals(b[0]);          // two clubs of one town
         clubs = one ? Map.of() : Map.of(a[0], a[1], b[0], b[1]);
         sides = one ? sides(left, right) : String.join(" / ", new TreeSet<>(List.of(a[0], b[0])));
         plain = String.join(" ", words(text));
+        brief = Stream.of(sides.split(" / ")).allMatch(side -> side.codePoints().filter(Character::isLetterOrDigit).map(sign -> sign < 0x590 ? 1 : 2).sum() <= BRIEF);
         this.formerKey = formerKey != null ? formerKey : sides(left, right);
+        says = true;
+        formerlySaid = formerKey == null || telling(formerKey).size() >= ENOUGH_WORDS;
     }
 
     private static String sides(String left, String right) {
@@ -149,7 +163,7 @@ public final class Title {
         } while (!whole.equals(before));
         // With a time or a league next to it, "North at South" is no concert.
         boolean match = maybe != null && maybe.at && (maybe.time >= 0 || Sport.isCompetition(maybe.around));
-        return match ? new Title(maybe.text, maybe.topic, maybe.belongs, maybe.around, true, maybe.time, maybe.teams.get(0), maybe.teams.get(1), true, maybe.behind, String.join(" ", words(whole))) : new Title(whole, maybe);
+        return match ? new Title(maybe.text, maybe.topic, maybe.belongs, maybe.around, true, maybe.time, maybe.teams.get(0), maybe.teams.get(1), true, String.join(" ", maybe.behind), String.join(" ", words(whole))) : new Title(whole, maybe);
     }
 
     /** @param loose also where two sides are only one way to read it @return null when it is not two against each other */
@@ -296,14 +310,8 @@ public final class Title {
         });
     }
 
-    /** It names one thing: two sides, or words enough. */
     boolean says() {
-        return certain || telling(plain).size() >= ENOUGH_WORDS;
-    }
-
-    /** Both names are so short that they may be anybody: "LA - NY". */
-    boolean isBrief() {
-        return !sides.isEmpty() && Stream.of(sides.split(" / ")).allMatch(side -> side.codePoints().filter(Character::isLetterOrDigit).map(sign -> sign < 0x590 ? 1 : 2).sum() <= BRIEF);
+        return says;
     }
 
     /** What it is known by. */
@@ -320,7 +328,7 @@ public final class Title {
     }
 
     boolean formerlySaid() {
-        return formerKey.contains(" / ") || telling(formerKey).size() >= ENOUGH_WORDS;
+        return formerlySaid;
     }
 
     /**

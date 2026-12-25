@@ -15,6 +15,8 @@ import java.util.TreeSet;
 final class Said {
 
     private final Map<String, Set<String>> sports = new HashMap<>();
+    /** By way, as every pair is asked for. */
+    private final Map<OnNow.Way, Set<String>> known = new HashMap<>();
     /** Headings with two sides under them. */
     private final Set<String> headings = new HashSet<>();
     /** Those that surely have two sides. */
@@ -43,7 +45,10 @@ final class Said {
 
     /** By its own words, or else by those of others that agree. */
     Set<String> sports(OnNow.Way way) {
-        if (!way.sports.isEmpty()) return way.sports;
+        return way.sports.isEmpty() ? known.computeIfAbsent(way, this::look) : way.sports;
+    }
+
+    private Set<String> look(OnNow.Way way) {
         Set<String> all = new TreeSet<>();
         for (String topic : way.topics) all.addAll(sports.getOrDefault(key(topic), Set.of()));
         return all.size() == 1 ? all : Set.of();
@@ -59,7 +64,8 @@ final class Said {
         return matches.contains(way.title.sides());
     }
 
-    boolean isHeading(String text) {
-        return headings.contains(Title.topicKey(text));
+    /** @param key see {@link Title#topicKey} */
+    boolean isHeading(String key) {
+        return headings.contains(key);
     }
 }
