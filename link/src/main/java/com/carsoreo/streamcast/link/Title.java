@@ -34,8 +34,11 @@ public final class Title {
             "mon", "tue", "wed", "thu", "fri", "sat", "sun", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "oct", "nov", "dec");
     /** The same names with one of these are another event, or the same one at another time. */
     private static final Pattern SETS_APART = Pattern.compile("w|women|womens|woman|ladies|girls|female|frauen|damen|femenino|femenina|femenil|feminin|feminine|feminines|feminino|femminile|donne|vrouwen|dames"
-            + "|u\\d{1,2}|under|youth|junior|juniors|juvenil|jugend|academy|reserve|reserves|ii|iii|b|amateur|amateurs|legends|esports?|efootball|virtual|simulated|futsal|beach"
-            + "|highlights?|replays?|rerun|repeat|classics?|recap|preview|press|training|warmup|trailer|singles|doubles|mixed|commentary|audio");
+            + "|u\\d{1,2}|\\d{1,2}u|under|youth|junior|juniors|juvenil|jugend|academy|reserve|reserves|ii|iii|b|amateur|amateurs|legends|esports?|efootball|virtual|simulated|futsal|beach|table|wheelchair|3x3"
+            + "|highlights?|replays?|rerun|repeat|classics?|recap|preview|pregame|postgame|press|training|warmup|trailer|singles|doubles|mixed|commentary|audio");
+    /** Those that have the same clubs, schools or countries. */
+    private static final Pattern SPORT = Pattern.compile("football|futbol|futebol|fussball|fußball|calcio|voetbal|soccer|basketball|basket|baloncesto|basquete|baseball|beisbol|softball|hockey|handball|balonmano"
+            + "|volleyball|voleibol|rugby|cricket|tennis|tenis|badminton|lacrosse|netball|polo|wrestling");
     private static final Pattern TIME = Pattern.compile("(?i)(?<![\\d:.])([01]?\\d|2[0-3])[:.]([0-5]\\d)(?![\\d:.])(?:\\s*([ap])\\.?m\\b\\.?)?(?:\\s*(?:cet|cest|gmt|utc|bst|est|edt|cst|cdt|pst|pdt|et|uk)\\b)?");
     private static final Pattern AGAINST = Pattern.compile("(?i)\\s(?:vs?\\.?|versus|@)\\s|\\s(?-i:x)\\s");
     private static final Pattern DASH = Pattern.compile("\\s[-–—]\\s");
@@ -50,6 +53,8 @@ public final class Title {
     public final String text;
     /** The league in "League: North vs South", or empty. */
     public final String topic;
+    /** All that stands before the names, also when it is too long to be a topic. */
+    final String before;
     /** Two against each other. A dash alone may also stand between a film and its second name, so there it takes a time as well. */
     public final boolean match;
     /** When it begins, in minutes of the day, where it was written next to a match; else -1. */
@@ -62,9 +67,10 @@ public final class Title {
     /** What stands behind the names: "Court 2", "Highlights". */
     final Set<String> behind;
 
-    private Title(String text, String topic, boolean match, int time, Collection<String> names, boolean sides, Set<String> behind) {
+    private Title(String text, String before, boolean match, int time, Collection<String> names, boolean sides, Set<String> behind) {
         this.text = text;
-        this.topic = topic;
+        this.before = before;
+        topic = isTopic(before) ? before : "";
         this.match = match;
         this.time = time;
         key = String.join(" / ", names);
@@ -121,7 +127,7 @@ public final class Title {
         if (!isName(left) || !isName(right)) return null;
         String text = rest.substring(cut < 0 ? 0 : cut).trim();
         TreeSet<String> names = new TreeSet<>(List.of(String.join(" ", words(left)), String.join(" ", words(right))));
-        return names.size() < 2 ? null : new Title(text, isTopic(topic) ? topic : "", against || time >= 0, time, names, true, behind);
+        return names.size() < 2 ? null : new Title(text, topic, against || time >= 0, time, names, true, behind);
     }
 
     private static int lastEnd(String text, String what) {
@@ -134,10 +140,11 @@ public final class Title {
         return side.length() <= LONGEST_SIDE && !telling(side).isEmpty();
     }
 
-    /** In small letters, without accents and signs. */
+    /** In small letters, without accents and signs. In Hindi or Japanese such a mark makes another word, so there it stays. "U-19" and "U19s" are "u19". */
     static List<String> words(String text) {
         List<String> words = new ArrayList<>();
-        for (String word : Normalizer.normalize(text, Normalizer.Form.NFKD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) if (!word.isEmpty()) words.add(word);
+        for (String word : Normalizer.normalize(text, Normalizer.Form.NFKD).replaceAll("[\\p{M}&&[\\u0300-\\u06ff\\u20d0-\\u20ff\\ufe00-\\ufe0f]]", "").toLowerCase(Locale.ROOT)
+                .replaceAll("(?<![\\p{L}\\p{N}])u[\\s.\\-]?(\\d{1,2})s?(?![\\p{L}\\p{N}])", "u$1").split("[^\\p{L}\\p{N}\\p{M}]+")) if (!word.isEmpty()) words.add(word);
         return words;
     }
 
@@ -152,6 +159,11 @@ public final class Title {
         Set<String> some = new TreeSet<>(words);
         some.removeIf(word -> !SETS_APART.matcher(word).matches());
         return some;
+    }
+
+    /** "College Football" and "College Basketball". */
+    static boolean otherSport(Set<String> a, Set<String> b) {
+        return a.stream().anyMatch(word -> !b.contains(word) && SPORT.matcher(word).matches()) && b.stream().anyMatch(word -> !a.contains(word) && SPORT.matcher(word).matches());
     }
 
     static Set<String> numbers(Collection<String> words) {

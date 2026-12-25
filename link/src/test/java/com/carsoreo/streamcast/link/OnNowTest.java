@@ -61,6 +61,16 @@ public class OnNowTest {
     }
 
     @Test
+    public void marksThatMakeAnotherWord() {
+        assertFalse("Paris and Bali", same("パリ - 東京", "バリ - 東京"));
+        assertFalse(same("काल - मुंबई", "किला - मुंबई"));
+        assertTrue(same("काल - मुंबई", "मुंबई vs काल"));
+        assertTrue("an accent, as ever", same("Йорк - Ёлка", "Иорк - Елка"));
+        assertTrue(same("الأهلي - الهلال", "الاهلي - الهلال"));
+        assertTrue("a sign with a mark is a sign", same("❤️ North - South", "North - South"));
+    }
+
+    @Test
     public void whatStandsAroundAMatchMayNotSpeakAgainstIt() {
         assertTrue("one page says more", same("North - South", "Football", "North - South", ""));
         assertTrue(same("North - South", "Football", "North - South", "Live Football"));
@@ -72,6 +82,11 @@ public class OnNowTest {
             assertFalse(topic, same("North - South", topic, "North - South", "Football"));
         }
         assertFalse(same("Women: North vs South", "", "North vs South", ""));
+        assertFalse("too long for a topic", same("Women's Champions League Quarter-finals Second Leg: North vs South", "", "North vs South", ""));
+        assertFalse("two sports of one league", same("North - South", "College Football", "North - South", "College Basketball"));
+        assertTrue(same("North - South", "College Football", "North - South", "NCAA Football"));
+        for (String topic : new String[]{"U-19", "Football U 19", "U19s", "16U Football", "Table Football", "Wheelchair Football", "Football Pregame"}) assertFalse(topic, same("North - South", topic, "North - South", "Football"));
+        assertTrue(same("North - South", "Football U-19", "North - South", "U19 Football"));
         assertFalse(same("Round 3: North vs South", "", "Round 4: North vs South", ""));
     }
 

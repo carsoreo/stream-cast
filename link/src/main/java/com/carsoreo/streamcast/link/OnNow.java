@@ -57,7 +57,7 @@ public final class OnNow {
             this.name = name;
             title = before != null ? before.title : Title.of(name);
             String about = topic + " " + title.topic;
-            apart = before != null ? before.apart : Title.settingApart(Title.words(about));
+            apart = before != null ? before.apart : Title.settingApart(Title.words(topic + " " + title.before));
             numbers = before != null ? before.numbers : Title.numbers(Title.words(about));
             telling = before != null ? before.telling : Title.telling(about);
             this.topic = topic;
@@ -291,7 +291,7 @@ public final class OnNow {
         if (!a.numbers.isEmpty() && !b.numbers.isEmpty() && !a.numbers.equals(b.numbers)) return false;
         // Two clubs may meet in two sports on one evening. One site has its reasons for two headings.
         if (!a.topic.equals(b.topic) && !Collections.disjoint(a.pages, b.pages) && !Title.topicKey(a.topic).equals(Title.topicKey(b.topic))) return false;
-        if (!a.telling.isEmpty() && !b.telling.isEmpty() && Collections.disjoint(a.telling, b.telling)) return false;
+        if (!a.telling.isEmpty() && !b.telling.isEmpty() && (Collections.disjoint(a.telling, b.telling) || Title.otherSport(a.telling, b.telling))) return false;
         if (a.title.time < 0 || b.title.time < 0 || a.title.time == b.title.time) return true;
         // Another time on another page may be another time zone.
         return Collections.disjoint(a.pages, b.pages) && (a.title.time - b.title.time) % TIME_ZONE_STEP == 0;
