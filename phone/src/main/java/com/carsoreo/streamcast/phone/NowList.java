@@ -398,8 +398,8 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         }
     }
 
-    private static boolean at(OnNow.Entry entry, String url) {
-        for (OnNow.Way way : entry.ways) if (way.url.equals(url)) return true;
+    private static boolean at(OnNow.Entry entry, Set<String> urls) {
+        for (OnNow.Way way : entry.ways) if (urls.contains(way.url)) return true;
         return false;
     }
 
@@ -455,7 +455,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
             TextView name = row.findViewById(R.id.row_name), below = row.findViewById(R.id.row_below);
             View play = row.findViewById(R.id.row_play);
             boolean entry = line.kind == Kind.ENTRY;
-            boolean looking = entry && at(line.entry, CastService.looking()), on = entry && !looking && at(line.entry, onTv);
+            boolean looking = entry && at(line.entry, CastService.looking()), on = entry && !looking && onTv != null && at(line.entry, Set.of(onTv));
             name.setText(entry ? line.entry.title : line.page != null ? line.page.name
                     : activity.getResources().getQuantityString(R.plurals.pages_without, line.number, line.number));
             name.setTextColor(activity.getColor(entry ? R.color.text : R.color.text_quiet));

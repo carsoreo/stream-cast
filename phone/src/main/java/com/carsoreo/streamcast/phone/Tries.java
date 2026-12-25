@@ -10,6 +10,7 @@ import com.carsoreo.streamcast.link.Recovery;
 import com.carsoreo.streamcast.link.Stream;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -160,9 +161,13 @@ final class Tries {
         next();
     }
 
-    /** The page that is being opened for it, or null. */
-    String looking() {
-        return looking == null ? null : now.url;
+    /** While a page is being opened for it: that one and those whose turn may come. Else none. */
+    Set<String> looking() {
+        Set<String> urls = new LinkedHashSet<>();
+        if (looking == null) return urls;
+        urls.add(now.url);
+        for (OnNow.Way way : ways) urls.add(way.url);
+        return urls;
     }
 
     void cancel() {

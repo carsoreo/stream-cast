@@ -21,6 +21,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.List;
+import java.util.Set;
 
 /** Keeps the session going while the phone's screen is off, with a small remote in the notification. */
 public final class CastService extends Service implements Session.Listener {
@@ -106,9 +107,9 @@ public final class CastService extends Service implements Session.Listener {
         if (before != null) before.cancel();
     }
 
-    /** The page that is being opened for its stream, or null. */
-    static String looking() {
-        return tries == null ? null : tries.looking();
+    /** See {@link Tries#looking}. */
+    static Set<String> looking() {
+        return tries == null ? Set.of() : tries.looking();
     }
 
     /** Goes on with what {@link Session#save} kept and the TV still plays. */
@@ -233,7 +234,7 @@ public final class CastService extends Service implements Session.Listener {
 
     /** One or two words for what the TV is doing. */
     static String words(Context context, Session session) {
-        if (looking() != null) return context.getString(R.string.checking);
+        if (!looking().isEmpty()) return context.getString(R.string.checking);
         if (session.lost) return context.getString(R.string.lost);
         if (session.refreshing()) return context.getString(R.string.new_link);
         if (session.state == null) return context.getString(R.string.connecting);

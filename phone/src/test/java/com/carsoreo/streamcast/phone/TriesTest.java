@@ -20,7 +20,6 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
 import static org.robolectric.Shadows.shadowOf;
 
 /** Which page's stream goes to the TV, and when the next one's turn comes. */
@@ -108,11 +107,11 @@ public class TriesTest implements Tries.Memory, Tries.Tv {
         tries.said(A, "error", false);
         tries.said(A, "error", false);
         assertEquals("failed a", done());
-        assertEquals(B, tries.looking());
+        assertEquals(Set.of(B, C), tries.looking());
         open.remove(B).done(null, null, false, null);
         found(C);
         assertEquals("gone b, play c", done());
-        assertNull(tries.looking());
+        assertEquals(Set.of(), tries.looking());
         tries.said(A, "error", false);
         assertEquals("what the TV still says about the first", "", done());
         tries.said(C, "error", false);
@@ -137,7 +136,7 @@ public class TriesTest implements Tries.Memory, Tries.Tv {
     public void nothingAnywhere() {
         begin(A, B);
         open.remove(A).done(null, null, true, null);
-        assertEquals("bad luck gets a second chance", A, tries.looking());
+        assertEquals("bad luck gets a second chance", Set.of(A, B), tries.looking());
         open.remove(A).done(null, null, true, null);
         open.remove(B).done(null, null, false, null);
         assertEquals("gone a, gone b, nothing", done());
