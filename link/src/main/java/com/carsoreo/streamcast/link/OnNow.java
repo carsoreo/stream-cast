@@ -40,6 +40,8 @@ public final class OnNow {
         public final long ms;
         /** When it was last seen to play. */
         public final long seen;
+        /** When a page says it begins; 0 when none does. */
+        public final long starts;
         /** The saved pages it was found from. */
         public final Set<String> pages;
         final Title title;
@@ -47,11 +49,11 @@ public final class OnNow {
         private final Set<String> apart, numbers, telling;
 
         public Way(String url, String from, String name, String topic, boolean live, int height, long ms, long seen, Collection<String> pages) {
-            this(url, from, name, topic, live, height, ms, seen, pages, null);
+            this(url, from, name, topic, live, height, ms, seen, 0, pages, null);
         }
 
         /** @param before one with the same words, or null: to take them apart takes a while */
-        private Way(String url, String from, String name, String topic, boolean live, int height, long ms, long seen, Collection<String> pages, Way before) {
+        private Way(String url, String from, String name, String topic, boolean live, int height, long ms, long seen, long starts, Collection<String> pages, Way before) {
             this.url = url;
             this.from = from;
             this.name = name;
@@ -65,16 +67,21 @@ public final class OnNow {
             this.height = height;
             this.ms = ms;
             this.seen = seen;
+            this.starts = starts;
             this.pages = Collections.unmodifiableSet(new LinkedHashSet<>(pages));
         }
 
         /** The same page, looked at again. */
         public Way seen(boolean live, int height, long ms, long now) {
-            return new Way(url, from, name, topic, live, height, ms, now, pages, this);
+            return new Way(url, from, name, topic, live, height, ms, now, starts, pages, this);
+        }
+
+        public Way starting(long starts) {
+            return new Way(url, from, name, topic, live, height, ms, seen, starts, pages, this);
         }
 
         private Way with(Collection<String> pages) {
-            return new Way(url, from, name, topic, live, height, ms, seen, pages, this);
+            return new Way(url, from, name, topic, live, height, ms, seen, starts, pages, this);
         }
 
         /** The site's heading, or else the one inside the title. */
@@ -83,31 +90,46 @@ public final class OnNow {
         }
     }
 
-    /** One thing that plays, with all the ways to it. */
+    /** One thing that plays, or will, with all the ways to it. */
     public static final class Entry {
         /** Stays the same for as long as it is listed. */
         public final String id;
         public final String title;
         public final String topic;
         public final boolean match, favourite;
+        /** The two sides as they are written, or empty. */
+        public final List<String> teams;
+        /** Those of {@link Marks#words} that make it one. */
+        public final List<String> words;
+        /** It does not play yet. */
+        public final boolean soon;
         /** The best first. */
         public final List<Way> ways;
         final String key;
         private final String order;
 
-        private Entry(List<Way> found, List<Way> ways, Set<String> favourites) {
+        private Entry(List<Way> found, List<Way> ways, boolean soon, Marks marks) {
             Way first = found.get(0);
             id = first.url;
             title = first.title.text;
             order = inOrder(title);
-            key = key(first);
-            match = first.title.match;
+            key = Marks.key(first.title.key(), first.title.says(), first.url);
+            match = found.stream().anyMatch(way -> way.title.match);
+            teams = first.title.teams;
             String belongs = "";
             for (Way way : found) if (belongs.isEmpty()) belongs = way.belongsTo();
             topic = belongs;
             this.ways = ways;
-            // Clubs meet in several sports; but not every page says in which.
-            favourite = favourites.contains(key + ABOUT + Title.topicKey(topic)) || favourites.contains(key + ABOUT) || topic.isEmpty() && favourites.stream().anyMatch(one -> one.startsWith(key + ABOUT));
+            this.soon = soon;
+            Set<String> names = new LinkedHashSet<>(List.of(title, topic));
+            for (Way way : found) names.add(way.name);
+            words = marks.wordsIn(names);
+            favourite = marks.isFavourite(this);
+        }
+
+        /** Marked itself, or by a word. */
+        public boolean first() {
+            return favourite || !words.isEmpty();
         }
 
         public boolean live() {
@@ -118,6 +140,12 @@ public final class OnNow {
             long last = 0;
             for (Way way : ways) last = Math.max(last, way.seen);
             return last;
+        }
+
+        /** When it begins, as the first page says that says so; 0 when none does. */
+        public long starts() {
+            for (Way way : ways) if (way.starts > 0) return way.starts;
+            return 0;
         }
 
         public int height() {
@@ -133,7 +161,7 @@ public final class OnNow {
         }
     }
 
-    public enum Kind { FAVOURITES, TOPIC, PAGE, MATCHES, CHANNELS, LIVE, VIDEOS }
+    public enum Kind { FAVOURITES, TOPIC, PAGE, MATCHES, CHANNELS, LIVE, VIDEOS, SOON }
 
     public static final class Group {
         public final Kind kind;
@@ -156,17 +184,19 @@ public final class OnNow {
     private static final long SAME_LENGTH_MS = 2_000;
     /** By then a failure may be forgotten. */
     private static final long ENTRIES_MS = 60_000;
-    /** Between title and topic of a favourite. */
-    private static final String ABOUT = " # ";
-    /** Between a title that says little and its site. */
-    private static final String ON = " @ ";
     private static final int TIME_ZONE_STEP = 15;
+    /** What begins later than that is not soon. */
+    private static final long SOON_MS = 12 * 3_600_000L;
+    /** Sites round it, or count from before the kick-off. */
+    private static final long SAME_START_MS = 30 * 60_000;
     private static final Set<String> CHANNEL_WORDS = Set.of("tv", "channel", "channels", "kanal", "canal", "radio", "news");
 
     private final Map<String, Way> ways = new LinkedHashMap<>();
     /** By page and by site: when it last worked on the TV, or with a minus, when it failed. */
     private final Map<String, Long> tried = new LinkedHashMap<>();
-    private final Set<String> favourites = new LinkedHashSet<>();
+    /** Pages that say when something begins there, and where nothing plays yet. */
+    private final Map<String, Way> soon = new LinkedHashMap<>();
+    public final Marks marks = new Marks(() -> entries = null);
     /** Put together from the ways, until one changes. */
     private List<Entry> entries;
     private long entriesAt;
@@ -176,35 +206,51 @@ public final class OnNow {
         OnNow kept = new OnNow();
         try {
             JSONObject all = new JSONObject(json == null ? "{}" : json);
-            JSONArray favourites = all.optJSONArray("favourites");
-            for (int i = 0; favourites != null && i < favourites.length(); i++) kept.favourites.add(favourites.getString(i));
+            kept.marks.read(all, now);
             JSONObject tried = all.optJSONObject("tried");
             if (tried != null) for (Iterator<String> keys = tried.keys(); keys.hasNext(); ) {
                 String key = keys.next();
                 kept.tried.put(key, tried.getLong(key));
             }
-            JSONArray ways = all.optJSONArray("ways");
-            for (int i = 0; ways != null && i < ways.length(); i++) {
-                JSONObject one = ways.getJSONObject(i);
-                Set<String> pages = new LinkedHashSet<>();
-                for (int j = 0; j < one.getJSONArray("pages").length(); j++) pages.add(one.getJSONArray("pages").getString(j));
-                Way way = new Way(one.getString("url"), one.has("from") ? one.getString("from") : null, one.getString("name"), one.optString("topic"), one.getBoolean("live"), one.optInt("height"), one.optLong("ms"),
-                        one.getLong("seen"), pages);
-                if (Urls.isWeb(way.url) && now - way.seen < (way.live ? LIVE_KEPT_MS : VIDEO_KEPT_MS)) kept.ways.put(way.url, way);
-            }
+            for (Way way : read(all.optJSONArray("ways"))) if (now - way.seen < (way.live ? LIVE_KEPT_MS : VIDEO_KEPT_MS)) kept.ways.put(way.url, way);
+            for (Way way : read(all.optJSONArray("soon"))) if (way.starts > now) kept.soon.put(way.url, way);
         } catch (JSONException e) {
             // What could be read so far.
         }
         return kept;
     }
 
-    public String toJson() {
-        JSONArray all = new JSONArray();
-        for (Way way : ways.values()) {
-            all.put(new JSONObject().put("url", way.url).put("from", way.from).put("name", way.name).put("topic", way.topic).put("live", way.live).put("height", way.height).put("ms", way.ms)
-                    .put("seen", way.seen).put("pages", new JSONArray(way.pages)));
+    private static List<Way> read(JSONArray all) {
+        List<Way> ways = new ArrayList<>();
+        try {
+            for (int i = 0; all != null && i < all.length(); i++) {
+                JSONObject one = all.getJSONObject(i);
+                Set<String> pages = new LinkedHashSet<>();
+                for (int j = 0; j < one.getJSONArray("pages").length(); j++) pages.add(one.getJSONArray("pages").getString(j));
+                Way way = new Way(one.getString("url"), one.has("from") ? one.getString("from") : null, one.getString("name"), one.optString("topic"), one.getBoolean("live"), one.optInt("height"),
+                        one.optLong("ms"), one.getLong("seen"), pages);
+                if (Urls.isWeb(way.url)) ways.add(way.starting(one.optLong("starts")));
+            }
+        } catch (JSONException e) {
+            // What could be read so far.
         }
-        return new JSONObject().put("ways", all).put("tried", new JSONObject(tried)).put("favourites", new JSONArray(favourites)).toString();
+        return ways;
+    }
+
+    public String toJson() {
+        JSONObject all = new JSONObject().put("ways", write(ways.values())).put("soon", write(soon.values())).put("tried", new JSONObject(tried));
+        marks.write(all);
+        return all.toString();
+    }
+
+    private static JSONArray write(Collection<Way> ways) {
+        JSONArray all = new JSONArray();
+        for (Way way : ways) {
+            JSONObject one = new JSONObject().put("url", way.url).put("from", way.from).put("name", way.name).put("topic", way.topic).put("live", way.live).put("height", way.height).put("ms", way.ms)
+                    .put("seen", way.seen).put("pages", new JSONArray(way.pages));
+            all.put(way.starts > 0 ? one.put("starts", way.starts) : one);
+        }
+        return all;
     }
 
     public List<Way> ways() {
@@ -218,14 +264,32 @@ public final class OnNow {
 
     /** It plays. The page may be known already, from another saved page. */
     public void plays(Way way) {
+        if (!ways.containsKey(way.url) && ways.size() >= MOST_WAYS) return;
+        put(ways, way);
+        soon.remove(way.url);
+    }
+
+    /** What this saved page says will begin; what it said before is forgotten. */
+    public void soon(String page, Collection<Way> all) {
+        for (Way way : new ArrayList<>(soon.values())) without(soon, way.url, page);
+        for (Way way : all) if (!ways.containsKey(way.url) && (soon.size() < MOST_WAYS || soon.containsKey(way.url))) put(soon, way);
+        entries = null;
+    }
+
+    /** When something is said to begin there, or 0. */
+    public long startsAt(String url) {
+        return soon.containsKey(url) ? soon.get(url).starts : 0;
+    }
+
+    private void put(Map<String, Way> ways, Way way) {
         Way before = ways.get(way.url);
-        if (before == null && ways.size() >= MOST_WAYS) return;
         if (before != null) {
             Set<String> pages = new LinkedHashSet<>(before.pages);
             pages.addAll(way.pages);
             // The link that names it: from another page it may only say "Watch".
             boolean better = before.pages.equals(way.pages) || way.title.says() || !before.title.says();
-            way = (better ? way : before.seen(way.live, way.height, way.ms, way.seen)).with(pages);
+            long starts = way.starts > 0 || before.pages.equals(way.pages) ? way.starts : before.starts;
+            way = (better ? way : before.seen(way.live, way.height, way.ms, way.seen)).with(pages).starting(starts);
         }
         ways.put(way.url, way);
         entries = null;
@@ -238,6 +302,10 @@ public final class OnNow {
 
     /** The saved page no longer leads there. */
     public void gone(String url, String page) {
+        without(ways, url, page);
+    }
+
+    private void without(Map<String, Way> ways, String url, String page) {
         Way way = ways.get(url);
         if (way == null || !way.pages.contains(page)) return;
         Set<String> pages = new LinkedHashSet<>(way.pages);
@@ -247,9 +315,15 @@ public final class OnNow {
         else ways.put(url, way.with(pages));
     }
 
-    /** Pages that are no longer saved take what was found there with them. */
-    public void only(Collection<String> pages) {
-        for (Way way : ways()) for (String page : way.pages) if (!pages.contains(page)) gone(way.url, page);
+    /** Pages that are no longer saved, or hidden, take what was found there with them. */
+    public void only(Saved saved, long now) {
+        Set<String> pages = new LinkedHashSet<>(), shown = new LinkedHashSet<>();
+        for (Saved.Page page : saved.pages) pages.add(page.url);
+        marks.only(pages);
+        for (Saved.Page page : marks.shown(saved, now)) shown.add(page.url);
+        for (Map<String, Way> some : List.of(ways, soon)) {
+            for (Way way : new ArrayList<>(some.values())) for (String page : way.pages) if (!shown.contains(page)) without(some, way.url, page);
+        }
     }
 
     /** What became of it on the TV. */
@@ -266,34 +340,6 @@ public final class OnNow {
         }
     }
 
-    public void favourite(Entry entry, boolean now) {
-        entries = null;
-        if (now) favourites.add(entry.key + ABOUT + Title.topicKey(entry.topic));
-        else favourites.removeIf(one -> one.startsWith(entry.key + ABOUT) && (entry.topic.isEmpty() || one.endsWith(ABOUT) || one.endsWith(ABOUT + Title.topicKey(entry.topic))));
-    }
-
-    /** What is marked, also when it is not on now. */
-    public Set<String> favourites() {
-        return new LinkedHashSet<>(favourites);
-    }
-
-    /** Those of a file. */
-    public void addFavourites(Collection<String> more) {
-        entries = null;
-        favourites.addAll(more);
-    }
-
-    /** By the title. When that says little, only on the same site. */
-    private static String key(Way way) {
-        return way.title.key() + (way.title.says() ? "" : ON + Urls.host(way.url));
-    }
-
-    /** Whether a favourite names a site of the home network. */
-    static boolean isAtHome(String favourite) {
-        String key = favourite.split(ABOUT, 2)[0];
-        return key.contains(ON) && PrivateAddress.isHome("http://" + key.substring(key.lastIndexOf(ON) + ON.length()) + "/");
-    }
-
     /**
      * Whether two pages play the same thing. Everything they say has to fit; when in doubt, no: two entries for one thing are a small nuisance,
      * one entry for two things is wrong.
@@ -304,6 +350,7 @@ public final class OnNow {
         // Two videos of one name are the same when they are equally long. With words that say little, only then.
         boolean lengths = a.ms > 0 && b.ms > 0, equal = lengths && Math.abs(a.ms - b.ms) <= SAME_LENGTH_MS;
         if (lengths && !equal) return false;
+        if (a.starts > 0 && b.starts > 0 && Math.abs(a.starts - b.starts) > SAME_START_MS) return false;
         if (words == Title.Likeness.SAME_WORDS && !(equal && Title.telling(a.title.key()).size() > 1)) return false;
         // Women and men, first and second team, the match and its highlights.
         if (!a.apart.equals(b.apart) || !a.title.behind.equals(b.title.behind)) return false;
@@ -318,17 +365,25 @@ public final class OnNow {
 
     public List<Entry> entries(long now) {
         if (entries != null && Math.abs(now - entriesAt) < ENTRIES_MS) return new ArrayList<>(entries);
+        List<Way> later = new ArrayList<>(soon.values());
+        later.removeIf(way -> way.starts <= now || way.starts > now + SOON_MS || ways.values().stream().anyMatch(other -> same(way, other)));
+        List<Entry> entries = entries(ways.values(), false, now);
+        entries.addAll(entries(later, true, now));
+        this.entries = entries;
+        entriesAt = now;
+        return new ArrayList<>(entries);
+    }
+
+    private List<Entry> entries(Collection<Way> ways, boolean soon, long now) {
         Map<String, List<Way>> alike = new LinkedHashMap<>();
-        for (Way way : ways.values()) alike.computeIfAbsent(way.title.key(), k -> new ArrayList<>()).add(way);
+        for (Way way : ways) alike.computeIfAbsent(way.title.key(), k -> new ArrayList<>()).add(way);
         List<Entry> entries = new ArrayList<>();
         for (List<Way> some : alike.values()) for (List<Way> one : together(some)) {
             List<Way> best = new ArrayList<>(one);
             best.sort(Comparator.comparingLong((Way way) -> rank(way, now)).reversed().thenComparing(Comparator.comparingInt((Way way) -> way.height).reversed()));
-            entries.add(new Entry(one, best, favourites));
+            entries.add(new Entry(one, best, soon, marks));
         }
-        this.entries = entries;
-        entriesAt = now;
-        return new ArrayList<>(entries);
+        return entries;
     }
 
     /** What worked last comes first, what failed a short time ago last. */
@@ -368,21 +423,25 @@ public final class OnNow {
     }
 
     /**
-     * Favourites first. By page, one that is on several stands under each.
+     * Favourites first, what does not play yet last, the next to begin before the others. By page, one that is on several stands under each.
+     * Without what is hidden.
      *
      * @param pages  the saved pages in their order, or null for groups by what it is
      * @param search only those with all these words; may be empty
      */
     public List<Group> groups(Saved saved, boolean byPage, String search, long now) {
         List<Entry> entries = entries(now);
+        entries.removeIf(entry -> marks.isHidden(entry, now));
         if (!Title.words(search).isEmpty()) entries.removeIf(entry -> !fits(entry, saved, search));
-        entries.sort(Comparator.comparing((Entry entry) -> !entry.live()).thenComparing(entry -> entry.order).thenComparing(entry -> entry.id));
-        Group favourites = new Group(Kind.FAVOURITES, "");
+        entries.sort(Comparator.comparingLong((Entry entry) -> entry.soon ? entry.starts() : 0).thenComparing(entry -> !entry.live()).thenComparing(entry -> entry.order).thenComparing(entry -> entry.id));
+        Group favourites = new Group(Kind.FAVOURITES, ""), soon = new Group(Kind.SOON, "");
         Map<String, Group> some = byPage ? new LinkedHashMap<>() : new TreeMap<>();
         if (byPage) for (Saved.Page page : saved.pages) some.put(page.url, new Group(Kind.PAGE, page.url));
         for (Entry entry : entries) {
-            if (entry.favourite) {
+            if (entry.first()) {
                 favourites.entries.add(entry);
+            } else if (entry.soon) {
+                soon.entries.add(entry);
             } else if (byPage) {
                 for (String page : entry.pages()) if (some.containsKey(page)) some.get(page).entries.add(entry);
             } else {
@@ -396,6 +455,7 @@ public final class OnNow {
         }
         List<Group> groups = new ArrayList<>(some.values());
         groups.add(0, favourites);
+        groups.add(soon);
         groups.removeIf(group -> group.entries.isEmpty());
         return groups;
     }

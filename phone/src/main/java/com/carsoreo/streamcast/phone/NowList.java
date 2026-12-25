@@ -14,6 +14,7 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.text.format.DateFormat;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,23 +22,29 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
 import com.carsoreo.streamcast.link.Found;
+import com.carsoreo.streamcast.link.Marks;
 import com.carsoreo.streamcast.link.OnNow;
 import com.carsoreo.streamcast.link.Saved;
 import com.carsoreo.streamcast.link.Stream;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 /** What plays on all saved pages, in one list. */
 final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
@@ -48,7 +55,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         void open(String url, String from);
     }
 
-    private enum Kind { GROUP, ENTRY, HOW_MANY_WITHOUT, WITHOUT }
+    private enum Kind { GROUP, WORD, ENTRY, HOW_MANY_WITHOUT, WITHOUT, HOW_MANY_HIDDEN, HIDDEN }
 
     private static final class Line {
         final Kind kind;
@@ -57,6 +64,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         OnNow.Group group;
         OnNow.Entry entry;
         Saved.Page page;
+        Marks.Hidden hidden;
         int number;
 
         Line(Kind kind, String id) {
@@ -69,6 +77,8 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     private static final int SHOW_MS = 700;
     private static final int KEEP_MS = 60_000;
     private static final int MOST_NAMES = 2;
+    /** What is searched for may be a word for the favorites from so many letters on. */
+    private static final int SHORTEST_WORD = 2;
 
     private final Activity activity;
     private final Store store;
@@ -87,7 +97,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     private final Runnable show = this::show;
     private List<Line> lines = List.of();
     private Saved saved;
-    private boolean open, allShown, touched, soon, wide;
+    private boolean open, allShown, hiddenShown, touched, soon, wide;
     /** The mobile network on which somebody wants it all the same, or null. Another day it is another one. */
     private Network allowed;
     private long keptAt;
@@ -301,17 +311,22 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         topic.setSelected(!byPage);
         page.setSelected(byPage);
         Set<String> entries = new LinkedHashSet<>();
-        for (Line line : lines) if (line.kind == Kind.ENTRY) entries.add(line.entry.id);
+        boolean soon = false;
+        for (Line line : lines) if (line.kind == Kind.ENTRY) {
+            if (line.entry.soon) soon = true;
+            else entries.add(line.entry.id);
+        }
         String words = activity.getResources().getQuantityString(R.plurals.streams, entries.size(), entries.size());
         boolean may = mayLoad();
-        if (rounds.busy() && may) words += "  ·  " + activity.getResources().getQuantityString(R.plurals.pages_done, saved.pages.size(), rounds.done(), saved.pages.size());
+        int pages = onNow.marks.shown(saved, now()).size();
+        if (rounds.busy() && may) words += "  ·  " + activity.getResources().getQuantityString(R.plurals.pages_done, pages, rounds.done(), pages);
         status.setText(words);
         boolean none = network.getActiveNetwork() == null;
         paused.setVisibility(none || network.isActiveNetworkMetered() && !allowed() ? View.VISIBLE : View.GONE);
         why.setText(none ? R.string.no_network : R.string.mobile_data);
         anyway.setVisibility(none ? View.GONE : View.VISIBLE);
         empty.setText(saved.pages.isEmpty() ? R.string.nothing_saved : searching ? R.string.not_found : rounds.busy() && may ? R.string.checking : R.string.nothing_on);
-        empty.setVisibility(entries.isEmpty() && (lines.isEmpty() || !allShown) ? View.VISIBLE : View.GONE);
+        empty.setVisibility(entries.isEmpty() && !soon && (lines.isEmpty() || !allShown && !hiddenShown) ? View.VISIBLE : View.GONE);
         if (SystemClock.elapsedRealtime() - keptAt < KEEP_MS) return;
         keptAt = SystemClock.elapsedRealtime();
         store.keepOnNow();
@@ -319,9 +334,10 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
 
     private List<Line> lines(boolean byPage, boolean searching) {
         List<Line> lines = new ArrayList<>();
-        Set<String> urls = new LinkedHashSet<>(), with = new LinkedHashSet<>();
-        for (Saved.Page page : saved.pages) urls.add(page.url);
-        onNow.only(urls);
+        Set<String> with = new LinkedHashSet<>();
+        onNow.only(saved, now());
+        String wanted = search.getText().toString().trim();
+        if (wanted.length() >= SHORTEST_WORD) lines.add(new Line(Kind.WORD, ""));
         for (OnNow.Way way : onNow.ways()) with.addAll(way.pages);
         for (OnNow.Group group : onNow.groups(saved, byPage, search.getText().toString(), now())) {
             Line head = new Line(Kind.GROUP, group.kind + group.name);
@@ -335,30 +351,78 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
             }
         }
         if (searching) return lines;
+        addFolded(lines, Kind.HOW_MANY_WITHOUT, without(with), allShown);
+        List<Line> hidden = new ArrayList<>();
+        for (Marks.Hidden one : onNow.marks.hidden(now())) {
+            Line line = new Line(Kind.HIDDEN, one.page + one.title + one.until);
+            line.hidden = one;
+            hidden.add(line);
+        }
+        addFolded(lines, Kind.HOW_MANY_HIDDEN, hidden, hiddenShown);
+        return lines;
+    }
+
+    /** One line for all of them, until somebody wants to see them. */
+    private static void addFolded(List<Line> lines, Kind kind, List<Line> some, boolean shown) {
+        if (some.isEmpty()) return;
+        Line all = new Line(kind, "");
+        all.number = some.size();
+        lines.add(all);
+        if (shown) lines.addAll(some);
+    }
+
+    /** The pages on which nothing plays. */
+    private List<Line> without(Set<String> with) {
         List<Line> without = new ArrayList<>();
-        for (Saved.Page page : saved.pages) {
+        for (Saved.Page page : onNow.marks.shown(saved, now())) {
             if (with.contains(page.url) || !rounds.lookedAt(page.url)) continue;
             Line line = new Line(Kind.WITHOUT, page.url);
             line.page = page;
             without.add(line);
         }
-        if (without.isEmpty()) return lines;
-        Line all = new Line(Kind.HOW_MANY_WITHOUT, "");
-        all.number = without.size();
-        lines.add(all);
-        if (allShown) lines.addAll(without);
-        return lines;
+        return without;
     }
 
     private void tapped(Line line) {
-        if (line.kind == Kind.ENTRY) {
-            play(line.entry, line.entry.ways);
-        } else if (line.kind == Kind.HOW_MANY_WITHOUT) {
-            allShown = !allShown;
-            show();
-        } else if (line.kind == Kind.WITHOUT) {
-            host.open(line.page.url, null);
+        switch (line.kind) {
+            case ENTRY:
+                if (line.entry.soon) openPage(line.entry);
+                else play(line.entry, line.entry.ways);
+                break;
+            case HOW_MANY_WITHOUT:
+                allShown = !allShown;
+                show();
+                break;
+            case WITHOUT:
+                host.open(line.page.url, null);
+                break;
+            case HOW_MANY_HIDDEN:
+                hiddenShown = !hiddenShown;
+                show();
+                break;
+            case HIDDEN:
+                marked(() -> onNow.marks.show(line.hidden));
+                break;
+            case WORD:
+                String word = search.getText().toString();
+                marked(() -> {
+                    if (onNow.marks.has(word)) onNow.marks.remove(word);
+                    else onNow.marks.add(word);
+                });
+                break;
+            default:
         }
+    }
+
+    /** What somebody has said about something counts at once. */
+    private void marked(Runnable change) {
+        change.run();
+        store.keepOnNow();
+        changedOutside();
+    }
+
+    private void openPage(OnNow.Entry entry) {
+        host.open(entry.ways.get(0).url, entry.ways.get(0).from);
     }
 
     private void play(OnNow.Entry entry, List<OnNow.Way> ways) {
@@ -366,28 +430,51 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     }
 
     private boolean held(Line line) {
-        if (line.kind == Kind.WITHOUT) tapped(line);
-        if (line.kind != Kind.ENTRY) return true;
-        OnNow.Entry entry = line.entry;
-        List<CharSequence> what = new ArrayList<>();
-        what.add(activity.getString(entry.favourite ? R.string.not_on_top : R.string.keep_on_top));
-        what.add(activity.getString(R.string.open_page_only));
-        // With several pages somebody may want to choose.
-        if (entry.ways.size() > 1) for (OnNow.Way way : entry.ways) what.add(activity.getString(R.string.play_from, wayName(entry, way)));
-        new AlertDialog.Builder(activity).setTitle(entry.title).setItems(what.toArray(new CharSequence[0]), (d, at) -> {
-            if (at == 0) {
-                onNow.favourite(entry, !entry.favourite);
-                store.keepOnNow();
-                show();
-            } else if (at == 1) {
-                host.open(entry.ways.get(0).url, entry.ways.get(0).from);
-            } else {
-                List<OnNow.Way> first = new ArrayList<>(entry.ways);
-                first.add(0, first.remove(at - 2));
-                play(entry, first);
+        Map<CharSequence, Runnable> what = new LinkedHashMap<>();
+        if (line.kind == Kind.ENTRY) {
+            favourite(what, line.entry);
+            what.put(activity.getString(R.string.open_page_only), () -> openPage(line.entry));
+            hide(what, until -> onNow.marks.hide(line.entry, until));
+            // With several pages somebody may want to choose.
+            if (line.entry.ways.size() > 1 && !line.entry.soon) for (OnNow.Way way : line.entry.ways) {
+                what.put(activity.getString(R.string.play_from, wayName(line.entry, way)), () -> {
+                    List<OnNow.Way> first = new ArrayList<>(line.entry.ways);
+                    first.remove(way);
+                    first.add(0, way);
+                    play(line.entry, first);
+                });
             }
-        }).show();
+            choose(line.entry.title, what);
+        } else if (line.kind == Kind.WITHOUT) {
+            what.put(activity.getString(R.string.open_page_only), () -> tapped(line));
+            hide(what, until -> onNow.marks.hidePage(line.page.url, until));
+            choose(line.page.name, what);
+        }
         return true;
+    }
+
+    private void favourite(Map<CharSequence, Runnable> what, OnNow.Entry entry) {
+        if (entry.favourite) what.put(activity.getString(R.string.not_on_top), () -> marked(() -> onNow.marks.favourite(entry, false)));
+        for (String word : entry.words) what.put(activity.getString(R.string.remove_word, word), () -> marked(() -> onNow.marks.remove(word)));
+        if (entry.first()) return;
+        Runnable itself = () -> marked(() -> onNow.marks.favourite(entry, true));
+        what.put(activity.getString(R.string.keep_on_top), entry.teams.isEmpty() ? itself : () -> {
+            // This match, or one of the two wherever they play.
+            Map<CharSequence, Runnable> which = new LinkedHashMap<>();
+            which.put(entry.title, itself);
+            for (String team : entry.teams) which.put(team, () -> marked(() -> onNow.marks.add(team)));
+            choose(activity.getString(R.string.keep_on_top), which);
+        });
+    }
+
+    private void hide(Map<CharSequence, Runnable> what, LongConsumer hide) {
+        what.put(activity.getString(R.string.hide_today), () -> marked(() -> hide.accept(Marks.endOfDay(now(), ZoneId.systemDefault()))));
+        what.put(activity.getString(R.string.hide), () -> marked(() -> hide.accept(0)));
+    }
+
+    private void choose(CharSequence title, Map<CharSequence, Runnable> what) {
+        List<Runnable> all = new ArrayList<>(what.values());
+        new AlertDialog.Builder(activity).setTitle(title).setItems(what.keySet().toArray(new CharSequence[0]), (d, at) -> all.get(at).run()).show();
     }
 
     /** The page; numbered when it has several links to the same thing. */
@@ -408,17 +495,44 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         return String.join(", ", more > 0 ? names.subList(0, MOST_NAMES) : names) + (more > 0 ? " +" + more : "");
     }
 
+    /** What is searched for is a favorite already. */
+    private boolean isWord() {
+        return onNow.marks.has(search.getText().toString());
+    }
+
+    private String name(Line line) {
+        switch (line.kind) {
+            case ENTRY:
+                return line.entry.title;
+            case WITHOUT:
+                return line.page.name;
+            case WORD:
+                return activity.getString(isWord() ? R.string.remove_word : R.string.add_word, search.getText().toString().trim());
+            case HIDDEN:
+                return line.hidden.page == null ? line.hidden.title : names(Set.of(line.hidden.page));
+            default:
+                return activity.getResources().getQuantityString(line.kind == Kind.HOW_MANY_HIDDEN ? R.plurals.hidden : R.plurals.pages_without, line.number, line.number);
+        }
+    }
+
     private String below(Line line) {
         OnNow.Entry entry = line.entry;
         List<String> words = new ArrayList<>();
-        words.add(activity.getString(entry.live() ? R.string.live : R.string.video));
+        long starts = entry.starts();
+        if (!entry.soon) words.add(activity.getString(entry.live() ? R.string.live : R.string.video));
+        if (starts > now()) words.add(starts(starts));
         if (line.group.kind != OnNow.Kind.TOPIC && !entry.topic.isEmpty()) words.add(entry.topic);
         if (entry.height() > 0) words.add(activity.getString(R.string.lines, entry.height()));
-        words.add(ago(now() - entry.seen()));
+        if (!entry.soon) words.add(ago(now() - entry.seen()));
         int others = entry.pages().size() - 1;
         if (line.group.kind != OnNow.Kind.PAGE) words.add(names(entry.pages()));
         else if (others > 0) words.add("+" + others);          // where it is said already
         return String.join("  ·  ", words);
+    }
+
+    private String starts(long at) {
+        long minutes = (at - now() + 59_999) / 60_000;
+        return minutes < 60 ? activity.getString(R.string.starts_in, minutes) : activity.getString(R.string.starts, DateFormat.getTimeFormat(activity).format(new Date(at)));
     }
 
     private String ago(long ms) {
@@ -441,6 +555,8 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
                 return activity.getString(R.string.channels);
             case LIVE:
                 return activity.getString(R.string.live);
+            case SOON:
+                return activity.getString(R.string.soon);
             default:
                 return activity.getString(R.string.videos);
         }
@@ -501,19 +617,23 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
                 return row;
             }
             TextView name = row.findViewById(R.id.row_name), below = row.findViewById(R.id.row_below);
-            View play = row.findViewById(R.id.row_play);
+            ImageView mark = row.findViewById(R.id.row_play);
             boolean entry = line.kind == Kind.ENTRY;
             boolean looking = entry && at(line.entry, CastService.looking()), on = entry && !looking && onTv != null && at(line.entry, Set.of(onTv));
-            name.setText(entry ? line.entry.title : line.page != null ? line.page.name
-                    : activity.getResources().getQuantityString(R.plurals.pages_without, line.number, line.number));
-            name.setTextColor(activity.getColor(entry ? R.color.text : R.color.text_quiet));
-            below.setText(looking ? activity.getString(R.string.checking) : on ? activity.getString(R.string.channel) : entry ? below(line) : "");
+            name.setText(name(line));
+            name.setTextColor(activity.getColor(entry || line.kind == Kind.WORD ? R.color.text : R.color.text_quiet));
+            below.setText(looking ? activity.getString(R.string.checking) : on ? activity.getString(R.string.channel) : entry ? below(line)
+                    : line.kind == Kind.HIDDEN ? activity.getString(line.hidden.until == 0 ? R.string.hidden_for_good : R.string.hidden_today) : "");
             below.setTextColor(activity.getColor(looking || on ? R.color.accent_text : R.color.text_quiet));
             below.setMaxLines(2);
             below.setVisibility(below.length() == 0 ? View.GONE : View.VISIBLE);
-            play.setVisibility(entry ? View.VISIBLE : View.GONE);
-            // Not looked at since the app was open the last time.
-            play.setAlpha(entry && Rounds.fresh(now() - line.entry.seen()) ? 1 : 0.4f);
+            // What a tap does. Pale: not looked at since the app was open the last time.
+            boolean plays = entry && !line.entry.soon, word = line.kind == Kind.WORD, hidden = line.kind == Kind.HIDDEN;
+            mark.setVisibility(plays || word || hidden ? View.VISIBLE : View.GONE);
+            mark.setImageResource(plays ? R.drawable.ic_cast : hidden ? R.drawable.ic_show : isWord() ? R.drawable.ic_star_full : R.drawable.ic_star);
+            mark.setContentDescription(plays ? activity.getString(R.string.play_on_tv) : hidden ? activity.getString(R.string.show_again) : null);
+            mark.setImageTintList(activity.getColorStateList(hidden ? R.color.text_quiet : R.color.accent_text));
+            mark.setAlpha(plays && !Rounds.fresh(now() - line.entry.seen()) ? 0.4f : 1);
             return row;
         }
     }

@@ -15,10 +15,12 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.carsoreo.streamcast.link.Found;
+import com.carsoreo.streamcast.link.Marks;
 import com.carsoreo.streamcast.link.PageLinks;
 import com.carsoreo.streamcast.link.Saved;
 import com.carsoreo.streamcast.link.Urls;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -158,6 +160,11 @@ final class Panel implements LinkScan.Listener {
         stop();
         shows = Shows.NOW;
         show();
+    }
+
+    /** Somebody has changed the favorites. */
+    void marksChanged() {
+        now.changedOutside();
     }
 
     /** Pages have come from a file. */
@@ -334,19 +341,27 @@ final class Panel implements LinkScan.Listener {
             return true;
         }
         Saved.Page page = store.saved().pages.get(at);
-        CharSequence[] what = {activity.getString(R.string.open_page_only), activity.getString(R.string.rename), activity.getString(R.string.remove)};
-        new AlertDialog.Builder(activity).setTitle(page.name).setItems(what, (d, i) -> {
-            if (i == 0) {
-                openPage(page.url, null);
-            } else if (i == 1) {
-                rename(page);
-            } else {
-                store.saved(store.saved().without(page.url));
-                show();
-                browser.panelChanged();
-            }
+        Marks marks = store.onNow().marks;
+        Marks.Hidden hidden = marks.page(page.url, System.currentTimeMillis());
+        List<CharSequence> what = new ArrayList<>();
+        for (int name : new int[]{R.string.open_page_only, R.string.rename, R.string.remove}) what.add(activity.getString(name));
+        if (hidden != null) what.add(activity.getString(R.string.in_on_now));
+        else for (int name : new int[]{R.string.not_in_on_now_today, R.string.not_in_on_now}) what.add(activity.getString(name));
+        new AlertDialog.Builder(activity).setTitle(page.name).setItems(what.toArray(new CharSequence[0]), (d, i) -> {
+            if (i == 0) openPage(page.url, null);
+            else if (i == 1) rename(page);
+            else if (i == 2) remove(page);
+            else if (hidden != null) marks.show(hidden);
+            else marks.hidePage(page.url, i == 3 ? Marks.endOfDay(System.currentTimeMillis(), ZoneId.systemDefault()) : 0);
+            store.keepOnNow();
+            if (visible()) show();
         }).show();
         return true;
+    }
+
+    private void remove(Saved.Page page) {
+        store.saved(store.saved().without(page.url));
+        browser.panelChanged();
     }
 
     private void rename(Saved.Page page) {
@@ -441,7 +456,8 @@ final class Panel implements LinkScan.Listener {
                 Saved.Page page = store.saved().pages.get(at);
                 name.setText(page.name);
                 name.setTextColor(activity.getColor(R.color.text));
-                below.setText(Urls.host(page.url));
+                Marks.Hidden hidden = store.onNow().marks.page(page.url, System.currentTimeMillis());
+                below.setText(Urls.host(page.url) + (hidden == null ? "" : "  ·  " + activity.getString(hidden.until == 0 ? R.string.page_hidden : R.string.page_hidden_today)));
                 below.setTextColor(activity.getColor(R.color.text_quiet));
                 below.setVisibility(View.VISIBLE);
                 play.setVisibility(View.GONE);

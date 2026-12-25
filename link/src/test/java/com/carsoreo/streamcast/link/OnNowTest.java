@@ -2,6 +2,9 @@ package com.carsoreo.streamcast.link;
 
 import org.junit.Test;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -147,7 +150,7 @@ public class OnNowTest {
         now.gone(url, A);
         now.gone(url, "https://never.example/");
         assertEquals(Set.of(B), now.at(url).pages);
-        now.only(List.of(A));
+        now.only(Saved.parse(null).with(A, ""), NOW);
         assertNull(now.at(url));
         now.plays(new OnNow.Way(url, A, "North vs South", "", true, 720, 0, NOW, Set.of(A)));
         now.plays(new OnNow.Way(url, A, "East vs West", "", true, 720, 0, NOW, Set.of(A)));
@@ -199,7 +202,7 @@ public class OnNowTest {
     public void favouritesAreKnownByTheirTitle() {
         now.plays(way(A, "North - South", "Football", 0));
         now.plays(way(A, "Channel 5", "", 0));
-        for (OnNow.Entry entry : now.entries(NOW)) now.favourite(entry, true);
+        for (OnNow.Entry entry : now.entries(NOW)) now.marks.favourite(entry, true);
         for (OnNow.Way way : now.ways()) now.gone(way.url);
         now.plays(way(B, "South vs North", "", 0));
         now.plays(way(B, "Channel 5", "", 0));
@@ -207,8 +210,106 @@ public class OnNowTest {
         now.plays(way(B, "North vs South", "Basketball", 0));
         assertEquals("another sport", "FAVOURITES[South vs North] Basketball[North vs South] CHANNELS[Channel 5]", groups(false, ""));
         now.gone(way(B, "North vs South", "Basketball", 0).url);
-        now.favourite(now.entries(NOW).get(0), false);
+        now.marks.favourite(now.entries(NOW).get(0), false);
         assertEquals("MATCHES[South vs North] CHANNELS[Channel 5]", groups(false, ""));
+    }
+
+    @Test
+    public void aWordPutsItOnTopWhateverPageItIsOn() {
+        now.plays(way(A, "Lake Bears - River Wolves", "Ice Hockey", 0));
+        now.plays(way(B, "River Wolves vs Hill Foxes", "", 0));
+        now.plays(way(B, "Wolverhampton vs Hill", "", 0));
+        now.plays(way(C, "Channel 5", "", 0));
+        assertTrue(now.marks.add(" Wolves "));
+        assertFalse("there already", now.marks.add("WÓLVES"));
+        assertFalse("no word", now.marks.add(" - "));
+        assertEquals("FAVOURITES[Lake Bears - River Wolves, River Wolves vs Hill Foxes] MATCHES[Wolverhampton vs Hill] CHANNELS[Channel 5]", groups(false, ""));
+        assertEquals("on its page it is not shown again", "FAVOURITES[Lake Bears - River Wolves, River Wolves vs Hill Foxes] https://b.example/[Wolverhampton vs Hill] https://c.example/[Channel 5]", groups(true, ""));
+        assertEquals(List.of("Wolves"), now.entries(NOW).get(0).words);
+        now.marks.add("hockey");
+        now.marks.remove("wolves");
+        assertEquals("a topic too", "FAVOURITES[Lake Bears - River Wolves]", groups(false, "").substring(0, 37));
+        now.marks.remove("Hockey");
+        now.marks.add("river wolves hill");
+        assertEquals("each name by itself, and the words in their order", "Ice Hockey", groups(false, "").substring(0, 10));
+        assertEquals(List.of("River Wolves", "Hill Foxes"), now.entries(NOW).get(1).teams);
+    }
+
+    @Test
+    public void whatIsHiddenComesBack() {
+        now.plays(way(A, "North - South", "Football", 0));
+        now.plays(way(A, "Channel 5", "", 0));
+        now.plays(way(B, "Channel 5", "", 0));
+        OnNow.Entry match = now.entries(NOW).get(0), channel = now.entries(NOW).get(1);
+        now.marks.favourite(match, true);
+        now.marks.hide(match, NOW + 1_000);
+        now.marks.hide(channel, 0);
+        assertEquals("not that of another site; and hidden is hidden, also a favorite", "CHANNELS[Channel 5]", groups(false, ""));
+        assertEquals(List.of("Channel 5", "North - South"), now.marks.hidden(NOW).stream().map(one -> one.title).collect(Collectors.toList()));
+        OnNow later = OnNow.parse(now.toJson(), NOW + 1_000);
+        assertEquals("the day is over", 1, later.marks.hidden(NOW + 1_000).size());
+        assertTrue(now.marks.isHidden(match, NOW));
+        now.marks.show(now.marks.hidden(NOW).get(1));
+        assertEquals("FAVOURITES[North - South] CHANNELS[Channel 5]", groups(false, ""));
+        assertEquals("only for a day", 1, now.marks.hidden(NOW + 1_000).size());
+    }
+
+    @Test
+    public void aHiddenPage() {
+        now.plays(way(A, "North - South", "", 0));
+        now.plays(way(B, "North - South", "", 0));
+        now.plays(way(B, "Channel 5", "", 0));
+        now.marks.hidePage(B, 0);
+        now.only(SAVED, NOW);
+        assertEquals(1, now.ways().size());
+        assertEquals(List.of(A, C), now.marks.shown(SAVED, NOW).stream().map(page -> page.url).collect(Collectors.toList()));
+        assertEquals(B, now.marks.hidden(NOW).get(0).page);
+        now.only(SAVED.without(B), NOW);
+        assertTrue("no longer saved, no longer hidden", now.marks.hidden(NOW).isEmpty());
+    }
+
+    @Test
+    public void todayGoesOnUntilTheNextMorning() {
+        ZoneId home = ZoneId.of("America/New_York");
+        for (String[] one : new String[][]{{"2025-12-25T20:00", "2025-12-26T05:00"}, {"2025-12-25T23:30", "2025-12-26T05:00"}, {"2025-12-26T01:00", "2025-12-27T05:00"}, {"2025-12-26T04:50", "2025-12-27T05:00"},
+                {"2025-12-26T08:00", "2025-12-27T05:00"}, {"2025-11-01T20:00", "2025-11-02T05:00"}}) {
+            assertEquals(one[0], one[1], LocalDateTime.ofInstant(Instant.ofEpochMilli(Marks.endOfDay(LocalDateTime.parse(one[0]).atZone(home).toInstant().toEpochMilli(), home)), home).toString());
+        }
+    }
+
+    private static final long MINUTE = 60_000;
+
+    private OnNow.Way begins(String page, String name, long in) {
+        return way(page, name, "", 0).starting(NOW + in * MINUTE);
+    }
+
+    @Test
+    public void whatWillBegin() {
+        now.soon(A, List.of(begins(A, "East - West", 90), begins(A, "North - South", 40), begins(A, "Upper - Lower", 60 * 20), begins(A, "Left - Right", -5)));
+        now.soon(B, List.of(begins(B, "South vs North", 45), begins(B, "West vs East", 60 * 5)));
+        now.plays(way(C, "Channel 5", "", 0));
+        assertEquals("the next first; the same match, unless it is another hour", "CHANNELS[Channel 5] SOON[North - South, East - West, West vs East]", groups(false, ""));
+        assertEquals("SOON[North - South]", groups(true, "south"));
+        assertEquals(NOW + 40 * MINUTE, now.groups(SAVED, false, "", NOW).get(1).entries.get(0).starts());
+        now.marks.add("West");
+        assertEquals("FAVOURITES[East - West, West vs East]", groups(false, "").substring(0, 37));
+        now.marks.remove("West");
+        String kept = OnNow.parse(now.toJson(), NOW).toJson();
+        assertEquals("what has begun is not kept", 5, OnNow.parse(kept, NOW).entries(NOW).size() + 1);
+        assertEquals(kept, OnNow.parse(kept, NOW).toJson());
+        now.plays(way(C, "South vs North", "", 0));
+        assertEquals("it plays already", "MATCHES[South vs North] CHANNELS[Channel 5] SOON[East - West, West vs East]", groups(false, ""));
+        now.soon(A, List.of());
+        assertEquals("the page no longer says so", "SOON[West vs East]", groups(false, "west"));
+        now.only(Saved.parse(null).with(C, ""), NOW);
+        assertEquals("", groups(false, "west"));
+    }
+
+    @Test
+    public void theHourSetsTwoApart() {
+        assertTrue(OnNow.same(begins(A, "North - South", 0), begins(B, "North - South", 15)));
+        assertFalse(OnNow.same(begins(A, "North - South", 0), begins(B, "North - South", 120)));
+        assertTrue("one does not say", OnNow.same(begins(A, "North - South", 0), way(B, "North - South", "", 0)));
     }
 
     @Test
@@ -266,10 +367,12 @@ public class OnNowTest {
         now.plays(way(B, "The \"Long\" Clip", "", 60_000));
         now.plays(new OnNow.Way(C, null, "Films", "", true, 0, 0, NOW, Set.of(C)));
         now.tried(C, true, NOW);
-        now.favourite(now.entries(NOW).get(0), true);
+        now.marks.favourite(now.entries(NOW).get(0), true);
+        now.marks.add("Lakers");
+        now.marks.hidePage(A, 0);
         assertEquals(now.toJson(), OnNow.parse(now.toJson(), NOW).toJson());
         assertNull(OnNow.parse(now.toJson(), NOW).at(C).from);
         assertEquals("a day later only what is no live stream", 1, OnNow.parse(now.toJson(), NOW + 86_400_000L).ways().size());
-        for (String odd : new String[]{"", "{", "[]", "null", "{\"ways\":[1]}", "{\"ways\":[{\"url\":\"x\"}]}", "{\"tried\":3}"}) assertTrue(odd, OnNow.parse(odd, NOW).ways().isEmpty());
+        for (String odd : new String[]{"", "{", "[]", "null", "{\"ways\":[1]}", "{\"ways\":[{\"url\":\"x\"}]}", "{\"tried\":3}", "{\"hidden\":[1]}"}) assertTrue(odd, OnNow.parse(odd, NOW).ways().isEmpty());
     }
 }

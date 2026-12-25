@@ -335,7 +335,7 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
 
         store.saved(Saved.parse(null));
         rounds.nudge();
-        onNow.only(List.of());
+        onNow.only(Saved.parse(null), now);
         save("two.example/");
         rounds.nudge();
         wait(0);
@@ -416,7 +416,7 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
         assertEquals(2, onNow.entries(now).get(0).pages().size());
         assertEquals(3, opened.size());
         store.saved(store.saved().without("https://one.example/"));
-        onNow.only(List.of("https://two.example/"));
+        onNow.only(Saved.parse(null).with("https://two.example/", ""), now);
         assertEquals(1, onNow.entries(now).get(0).pages().size());
     }
 
@@ -451,5 +451,58 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
         wait(1_000);
         assertEquals("in the middle of a round too", "[one.example/]", open());
         assertEquals("Ash - Birch1", list());
+    }
+
+    /** "one.example/a=North - South=30" begins in half an hour. */
+    private PageLinks timetable(String page, String... links) throws JSONException {
+        JSONArray all = new JSONArray();
+        for (String link : links) {
+            String[] said = link.split("=");
+            all.put(new JSONObject().put("url", "https://" + said[0]).put("name", said[1]).put("starts", said.length < 3 ? 0 : now + Integer.parseInt(said[2]) * 60_000L));
+        }
+        return PageLinks.of(null, new JSONObject().put("page", "https://" + page).put("links", all).toString(), url -> false);
+    }
+
+    @Test
+    public void whatWillBeginIsLookedAtWhenItHasBegun() throws JSONException {
+        save("one.example/");
+        run();
+        PageLinks links = timetable("one.example/", "one.example/a=Ash - Birch=12", "one.example/b=Watch=12", "one.example/c=Cedar - Elm");
+        open.remove("one.example/").done(null, null, false, links);
+        wait(SITE_PAUSE);
+        assertEquals("at once, and only what has a name", "Ash - Birch1", list());
+        assertTrue(onNow.entries(now).get(0).soon);
+        for (String name : new String[]{"one.example/a", "one.example/b", "one.example/c"}) nothing(name);
+        assertEquals("Ash - Birch1", list());
+        opened.clear();
+        wait(Rounds.PAGE_MS + 15_000);
+        open.remove("one.example/").done(null, null, false, links);
+        wait(SITE_PAUSE);
+        assertEquals("not looked at again before", "[]", open());
+        wait(Rounds.PAGE_MS + 15_000);
+        open.remove("one.example/").done(null, null, false, links);
+        wait(2 * SITE_PAUSE);
+        assertTrue("it has begun", open().contains("one.example/a"));
+        plays("one.example/a");
+        assertEquals("Ash - Birch1", list());
+        assertFalse(onNow.entries(now).get(0).soon);
+    }
+
+    @Test
+    public void whatIsHiddenIsNotLookedAt() {
+        save("one.example/", "two.example/");
+        onNow.marks.hidePage("https://two.example/", now + 3_600_000);
+        run();
+        assertEquals("[one.example/]", open());
+        nothing("one.example/", "one.example/a=Ash - Birch");
+        plays("one.example/a");
+        assertFalse(rounds.busy());
+        onNow.marks.hide(onNow.entries(now).get(0), 0);
+        wait(Rounds.PLAYS_MS + 15_000);
+        assertEquals("[]", asked.keySet().toString());
+        onNow.marks.show(onNow.marks.hidden(now).get(1));
+        rounds.nudge();
+        wait(0);
+        assertEquals("[two.example/]", open());
     }
 }

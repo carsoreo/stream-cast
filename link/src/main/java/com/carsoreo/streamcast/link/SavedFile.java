@@ -24,8 +24,8 @@ public final class SavedFile {
 
     /** Address and name. */
     public final Map<String, String> pages = new LinkedHashMap<>();
-    /** See {@link OnNow#favourites}. */
-    public final List<String> favourites = new ArrayList<>();
+    /** See {@link Marks#favourites} and {@link Marks#words}. */
+    public final List<String> favourites = new ArrayList<>(), words = new ArrayList<>();
     /** The names of the pages that are not in it. */
     public final List<String> leftOut = new ArrayList<>();
     /** The names of the pages whose address is shorter now, as there was a key in it. */
@@ -34,10 +34,11 @@ public final class SavedFile {
     private SavedFile() {
     }
 
-    public static SavedFile of(Saved saved, Collection<String> favourites) {
+    public static SavedFile of(Saved saved, Marks marks) {
         SavedFile file = new SavedFile();
         for (Saved.Page page : saved.pages) file.page(page.url, page.name);
-        for (String one : favourites) file.favourite(one);
+        for (String one : marks.favourites()) add(one, file.favourites);
+        for (String one : marks.words()) add(one, file.words);
         return file;
     }
 
@@ -47,12 +48,13 @@ public final class SavedFile {
         try {
             JSONObject all = new JSONObject(json);
             if (!APP.equals(all.optString("app"))) return null;
-            JSONArray pages = all.optJSONArray("pages"), favourites = all.optJSONArray("favorites");
+            JSONArray pages = all.optJSONArray("pages"), favourites = all.optJSONArray("favorites"), words = all.optJSONArray("words");
             for (int i = 0; pages != null && i < pages.length(); i++) {
                 JSONObject one = pages.optJSONObject(i);
                 if (one != null) file.page(one.optString("url"), one.optString("name"));
             }
-            for (int i = 0; favourites != null && i < favourites.length(); i++) file.favourite(favourites.optString(i));
+            for (int i = 0; favourites != null && i < favourites.length(); i++) add(favourites.optString(i), file.favourites);
+            for (int i = 0; words != null && i < words.length(); i++) add(words.optString(i), file.words);
         } catch (JSONException e) {
             return null;
         }
@@ -66,19 +68,25 @@ public final class SavedFile {
         else if (pages.putIfAbsent(clean, shown.isEmpty() ? Urls.host(clean) : shown) == null && !clean.equals(url)) shortened.add(name);
     }
 
-    private void favourite(String one) {
-        if (!one.trim().isEmpty() && one.length() <= LONGEST && favourites.size() < MOST && !favourites.contains(one) && PublicAddress.mayBeSeen(one) && !OnNow.isAtHome(one)) favourites.add(one);
+    private static void add(String one, List<String> to) {
+        boolean fits = !one.trim().isEmpty() && one.length() <= LONGEST && to.size() < MOST && !to.contains(one);
+        if (fits && PublicAddress.mayBeSeen(one) && !Marks.isAtHome(one)) to.add(one);
     }
 
     public String toJson() {
         JSONArray all = new JSONArray();
         for (Map.Entry<String, String> page : pages.entrySet()) all.put(new JSONObject().put("url", page.getKey()).put("name", page.getValue()));
-        return new JSONObject().put("app", APP).put("format", FORMAT).put("pages", all).put("favorites", new JSONArray(favourites)).toString(2);
+        return new JSONObject().put("app", APP).put("format", FORMAT).put("pages", all).put("favorites", new JSONArray(favourites)).put("words", new JSONArray(words)).toString(2);
     }
 
     /** The saved pages with those of the file; what is there already keeps its name. */
     public Saved into(Saved saved) {
         for (Map.Entry<String, String> page : pages.entrySet()) saved = saved.with(page.getKey(), page.getValue());
         return saved;
+    }
+
+    public void into(Marks marks) {
+        marks.addFavourites(favourites);
+        for (String word : words) marks.add(word);
     }
 }

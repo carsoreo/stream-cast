@@ -1,5 +1,6 @@
 package com.carsoreo.streamcast.phone;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.database.DataSetObserver;
 import android.graphics.Bitmap;
@@ -9,6 +10,7 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Looper;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.ServiceWorkerClient;
 import android.webkit.ServiceWorkerController;
@@ -17,6 +19,7 @@ import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
 
+import com.carsoreo.streamcast.link.Marks;
 import com.carsoreo.streamcast.link.OnNow;
 import com.carsoreo.streamcast.link.Stream;
 import com.carsoreo.streamcast.link.TvLink;
@@ -34,6 +37,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowNetwork;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -49,6 +53,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -88,6 +93,9 @@ public class NowListTest {
                 .putString("page", A).commit();
         OnNow now = new Store(RuntimeEnvironment.getApplication()).onNow();
         for (OnNow.Way way : now.ways()) now.gone(way.url);
+        for (String page : new String[]{A, B, C}) now.soon(page, List.of());
+        for (String word : now.marks.words()) now.marks.remove(word);
+        for (Marks.Hidden one : now.marks.hidden(0)) now.marks.show(one);
         long at = System.currentTimeMillis();
         way(now, A, "Northtown - Southport", "Football", 720, at);
         way(now, B, "Southport vs Northtown", "", 1080, at - 180_000);
@@ -150,7 +158,7 @@ public class NowListTest {
         activity.findViewById(R.id.now_topic).performClick();
         activity.findViewById(R.id.now_find).performClick();
         ((EditText) activity.findViewById(R.id.now_search)).setText("south");
-        assertEquals(2, lines().size());
+        assertEquals("the word, a heading and what is found", 3, lines().size());
         draw("search");
         activity.onBackPressed();
         assertEquals("only the search is over", 9, lines().size());
@@ -161,6 +169,108 @@ public class NowListTest {
         assertEquals(9, lines().size());
         activity.onBackPressed();
         assertEquals(View.GONE, activity.findViewById(R.id.panel).getVisibility());
+    }
+
+    private ListView list() {
+        return activity.findViewById(R.id.now_list);
+    }
+
+    private int line(String begins) {
+        List<String> lines = lines();
+        for (int i = 0; i < lines.size(); i++) if (lines.get(i).startsWith(begins)) return i;
+        throw new AssertionError(begins + " is not in " + lines);
+    }
+
+    private void tap(String line) {
+        list().getOnItemClickListener().onItemClick(list(), null, line(line), 0);
+        settle();
+    }
+
+    /** Holds a line and chooses from what is offered. */
+    private void hold(String line, String... choices) {
+        list().getOnItemLongClickListener().onItemLongClick(list(), null, line(line), 0);
+        choose(choices);
+    }
+
+    private void choose(String... choices) {
+        for (String choice : choices) {
+            ShadowAlertDialog dialog = shadowOf((AlertDialog) ShadowAlertDialog.getLatestDialog());
+            List<String> items = new ArrayList<>();
+            for (CharSequence item : dialog.getItems()) items.add(item.toString());
+            assertTrue(choice + " is not in " + items, items.contains(choice));
+            dialog.clickOnItem(items.indexOf(choice));
+            settle();
+        }
+    }
+
+    @Test
+    public void hiddenAndBack() throws IOException {
+        start();
+        hold("Channel 5", "Hide for good");
+        hold("Northtown - Southport", "Hide today");
+        assertEquals("3 streams", ((TextView) activity.findViewById(R.id.now_status)).getText().toString());
+        assertEquals("2 hidden | ", lines().get(lines().size() - 1));
+        tap("2 hidden");
+        assertEquals(List.of("Northtown - Southport | Hidden today", "Channel 5 | Hidden for good"), lines().subList(lines().size() - 2, lines().size()));
+        draw("hidden");
+        tap("Northtown - Southport");
+        assertTrue(lines().get(line("Northtown - Southport")).contains("Live"));
+        assertEquals("Channel 5 | Hidden for good", lines().get(lines().size() - 1));
+        activity.findViewById(R.id.tab_saved).performClick();
+        ListView saved = activity.findViewById(R.id.panel_list);
+        saved.getOnItemLongClickListener().onItemLongClick(saved, null, 2, 0);
+        choose("Hide from On now today");
+        assertEquals("c.example  ·  Not in On now today", ((TextView) saved.getAdapter().getView(2, null, saved).findViewById(R.id.row_below)).getText().toString());
+        draw("saved-hidden");
+        activity.findViewById(R.id.tab_now).performClick();
+        assertFalse(lines().toString(), lines().contains("[Films]"));
+        activity.findViewById(R.id.tab_saved).performClick();
+        saved.getOnItemLongClickListener().onItemLongClick(saved, null, 2, 0);
+        choose("Show in On now");
+        assertEquals("c.example", ((TextView) saved.getAdapter().getView(2, null, saved).findViewById(R.id.row_below)).getText().toString());
+    }
+
+    @Test
+    public void aTeamOnTop() throws IOException {
+        start();
+        hold("Northtown - Southport", "Add to favorites", "Southport");
+        assertEquals("[Favorites]", lines().get(0));
+        assertTrue(lines().get(1).startsWith("Northtown - Southport"));
+        assertEquals(List.of("Southport"), new Store(activity).onNow().marks.words());
+        hold("Northtown - Southport", "Remove “Southport” from favorites");
+        assertEquals("[Films]", lines().get(0));
+        activity.findViewById(R.id.now_find).performClick();
+        ((EditText) activity.findViewById(R.id.now_search)).setText("wolves ");
+        settle();
+        tap("Add “wolves” to favorites");
+        assertEquals("[Remove “wolves” from favorites | , [Favorites], Lake Bears - River Wolves | Live  ·  Ice Hockey  ·  720p  ·  2\u00a0h  ·  Sports today]", lines().toString());
+        draw("word");
+        activity.onBackPressed();
+        assertEquals("[Favorites]", lines().get(0));
+        new Words(activity, new Store(activity), () -> { }).show();
+        AlertDialog dialog = (AlertDialog) ShadowAlertDialog.getLatestDialog();
+        ((EditText) dialog.findViewById(R.id.words_field)).setText("Eastfield");
+        dialog.findViewById(R.id.words_add).performClick();
+        assertEquals(2, ((ViewGroup) dialog.findViewById(R.id.words_list)).getChildCount());
+        dialog.findViewById(R.id.word_remove).performClick();
+        assertEquals(List.of("wolves"), new Store(activity).onNow().marks.words());
+    }
+
+    @Test
+    public void soon() throws IOException {
+        long now = System.currentTimeMillis();
+        OnNow onNow = new Store(RuntimeEnvironment.getApplication()).onNow();
+        onNow.soon(A, List.of(new OnNow.Way(A + "s1", A, "Hill Foxes vs Bay Gulls", "Basketball", true, 0, 0, now, Set.of(A)).starting(now + 40 * 60_000),
+                new OnNow.Way(A + "s2", A, "Upperham - Lowerby", "Football", true, 0, 0, now, Set.of(A)).starting(now + 5 * 3_600_000)));
+        start();
+        assertEquals(lines().toString(), "[Soon]", lines().get(9));
+        assertEquals("Hill Foxes vs Bay Gulls | Starts in 40\u00a0min  ·  Basketball  ·  Sports today", lines().get(10));
+        assertTrue(lines().get(11), lines().get(11).matches("Upperham - Lowerby \\| Starts \\d.*  ·  Football  ·  Sports today"));
+        assertEquals("they do not play yet", "5 streams", ((TextView) activity.findViewById(R.id.now_status)).getText().toString());
+        list().setSelection(9);
+        draw("soon");
+        tap("Hill Foxes");
+        assertEquals("a tap opens the page", View.GONE, activity.findViewById(R.id.panel).getVisibility());
     }
 
     private int paused() {

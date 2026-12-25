@@ -59,6 +59,8 @@ public final class Title {
     final String before;
     /** Two against each other. A dash alone may also stand between a film and its second name, so there it takes a time as well. */
     public final boolean match;
+    /** The two sides as they are written, or empty. */
+    public final List<String> teams;
     /** When it begins, in minutes of the day, where it was written next to a match; else -1. */
     final int time;
     /** Of the two sides in either order, or of the whole. */
@@ -69,15 +71,16 @@ public final class Title {
     /** What stands behind the names: "Court 2", "Highlights". */
     final Set<String> behind;
 
-    private Title(String text, String before, boolean match, int time, Collection<String> names, boolean sides, Set<String> behind) {
+    private Title(String text, String before, boolean match, int time, Collection<String> names, List<String> teams, Set<String> behind) {
         this.text = text;
         this.before = before;
         topic = isTopic(before) ? before : "";
         this.match = match;
         this.time = time;
+        this.teams = teams;
+        sides = !teams.isEmpty();
         key = String.join(" / ", names);
         says = sides || telling(key).size() >= ENOUGH_WORDS;
-        this.sides = sides;
         this.behind = behind;
     }
 
@@ -91,7 +94,7 @@ public final class Title {
             before = whole;
             whole = QUALITY.matcher(whole).replaceFirst("");
         } while (!whole.equals(before));
-        return new Title(whole, "", false, -1, List.of(String.join(" ", words(whole))), false, Set.of());
+        return new Title(whole, "", false, -1, List.of(String.join(" ", words(whole))), List.of(), Set.of());
     }
 
     /** Null when it is not two against each other. */
@@ -130,7 +133,7 @@ public final class Title {
         if (!isName(left) || !isName(right)) return null;
         String text = rest.substring(cut < 0 ? 0 : cut).trim();
         TreeSet<String> names = new TreeSet<>(List.of(String.join(" ", words(left)), String.join(" ", words(right))));
-        return names.size() < 2 ? null : new Title(text, topic, against || time >= 0, time, names, true, behind);
+        return names.size() < 2 ? null : new Title(text, topic, against || time >= 0, time, names, List.of(left.trim(), right.trim()), behind);
     }
 
     private static int lastEnd(String text, String what) {
@@ -162,6 +165,11 @@ public final class Title {
         Set<String> some = new TreeSet<>(words);
         some.removeIf(word -> !SETS_APART.matcher(word).matches());
         return some;
+    }
+
+    /** Whether there is a name in it, and not only "Watch" or "Friday". */
+    public static boolean saysSomething(String text) {
+        return !topicKey(text).isEmpty() && !telling(text).isEmpty();
     }
 
     /** "College Football" and "College Basketball". */

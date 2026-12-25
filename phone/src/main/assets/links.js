@@ -1,4 +1,5 @@
-// Asked of a page: its links, in the order of the page, each with the words that say what it is, and the heading it stands under.
+// Asked of a page: its links, in the order of the page, each with the words that say what it is, the heading it
+// stands under, and when it begins.
 (function () {
   var empty = {};
   'watch play open view click here live now online free stream streams link source server channel hd fhd uhd sd 4k more details go'.split(' ').forEach(function (w) { empty[w] = true; });
@@ -25,8 +26,53 @@
     return '';
   }
 
+  // Only times that mean one moment everywhere: with their date and time zone, or as a number. "19:00" may be another country's.
+  function moment(text) {
+    var t = String(text).trim();
+    if (/^1\d{9}$/.test(t)) return t * 1000;
+    if (/^1\d{12}$/.test(t)) return +t;
+    if (!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?\s*(Z|[+-]\d\d:?\d\d)$/i.test(t)) return 0;
+    return Date.parse(t.replace(' ', 'T').replace(/\s/g, '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')) || 0;
+  }
+
+  function saysWhen(attribute, e) {
+    var name = attribute.name.toLowerCase();
+    if (name === 'datetime') return e.tagName === 'TIME';
+    if (name === 'content') return /startdate/i.test(e.getAttribute('itemprop') || '');
+    return /^data-.*(start|kick|begin|time|date|unix|utc|stamp)/.test(name) && !/end|finish|until|expir|updat|publish|creat|modif|post|upload|server|now/.test(name);
+  }
+
+  // For what stands close around a time: all the moments that are named within.
+  function times(doc) {
+    var within = new Map();
+    doc.querySelectorAll('*').forEach(function (e) {
+      for (var i = 0; i < e.attributes.length; i++) {
+        var at = saysWhen(e.attributes[i], e) ? moment(e.attributes[i].value) : 0;
+        for (var on = e, up = 0; at && on && on !== doc.body && up < 6; on = on.parentElement, up++) {
+          if (!within.has(on)) within.set(on, new Set());
+          within.get(on).add(at);
+        }
+      }
+    });
+    return within;
+  }
+
+  // The row a link stands in has to name one moment, and nothing else that may be meant.
+  function starts(a, within) {
+    for (var e = a, up = 0; e && e !== e.ownerDocument.body && up < 6; e = e.parentElement, up++) {
+      if (!within.has(e)) continue;
+      var at = within.get(e), text = words(e);
+      var others = Array.prototype.some.call(e.querySelectorAll('a[href]'), function (b) { return b !== a && b.href !== a.href && !saysNothing(words(b)); });
+      if (at.size !== 1 || text.length > 300 || others) return 0;
+      at = at.values().next().value;
+      // Midnight often stands for a day without a time.
+      return at % 86400000 === 0 && !/\d[:.]\d\d|\d\s*[ap]\.?m/i.test(text) ? 0 : at;
+    }
+    return 0;
+  }
+
   function look(doc) {
-    var heading = '', above = [], within = null, inHeading = 'h1,h2,h3,h4,h5,h6';
+    var moments = times(doc), heading = '', above = [], within = null, inHeading = 'h1,h2,h3,h4,h5,h6';
 
     // The nearest that is not about this link alone. The first of all is the name of the page.
     function under(a, name) {
@@ -59,7 +105,7 @@
         name = !saysNothing(label) ? label : around(e);
         if (!name) name = heading && !e.closest('h1,h2,h3,h4,h5,h6') ? heading + (own ? ' · ' + own : '') : own;
       }
-      answer.push({url: e.href, name: name.slice(0, 300), heading: under(e, name), menu: !!e.closest(inMenu)});
+      answer.push({url: e.href, name: name.slice(0, 300), heading: under(e, name), starts: starts(e, moments), menu: !!e.closest(inMenu)});
     });
   }
 

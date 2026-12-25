@@ -245,15 +245,16 @@ final class Rounds {
             return;
         }
         long now = phone.now();
-        Saved saved = store.saved();
+        List<Saved.Page> pages = onNow.marks.shown(store.saved(), now);
         sources.removeIf(source -> {
-            boolean gone = saved.pages.stream().noneMatch(page -> page.url.equals(source.page));
+            boolean gone = pages.stream().noneMatch(page -> page.url.equals(source.page));
             if (gone) rest(source);
             return gone;
         });
-        for (Saved.Page page : saved.pages) if (sources.stream().noneMatch(source -> source.page.equals(page.url))) sources.add(new Source(page.url));
+        for (Saved.Page page : pages) if (sources.stream().noneMatch(source -> source.page.equals(page.url))) sources.add(new Source(page.url));
         for (Source source : sources) if (source.scan != null) source.scan.resume();
         List<OnNow.Entry> entries = onNow.entries(now);
+        entries.removeIf(entry -> entry.soon || onNow.marks.isHidden(entry, now));
         for (OnNow.Entry entry : entries) if (now - entry.seen() > PLAYS_MS) again(entry.ways.get(0));
         for (OnNow.Entry entry : entries) for (OnNow.Way way : entry.ways) if (now - way.seen > OTHERS_MS) again(way);
         for (Source source : sources) if (!source.busy && now - source.at > PAGE_MS) look(source);
@@ -375,6 +376,23 @@ final class Rounds {
             }
         }, ONE_SITE, EACH);
         source.scan.add(links);
+        soon(source);
+    }
+
+    /** What the pages say will begin. */
+    private void soon(Source source) {
+        List<OnNow.Way> soon = new ArrayList<>();
+        for (LinkScan.Row row : source.scan == null ? List.<LinkScan.Row>of() : source.scan.soon(phone.now())) {
+            String[] said = said(row, true, "");
+            if (Title.saysSomething(said[0])) soon.add(new OnNow.Way(row.url, source.scan.from(row), said[0], said[1], true, 0, 0, phone.now(), List.of(source.page)).starting(row.starts));
+        }
+        onNow.soon(source.page, soon);
+    }
+
+    /** @return the name and the topic */
+    private static String[] said(LinkScan.Row row, boolean own, String title) {
+        List<String> names = own ? row.names() : List.of(row.name);
+        return Title.apart(Title.of(names, title), own ? Title.topic(names, title, row.top().heading) : "");
     }
 
     private void scanned(Source source) {
@@ -396,12 +414,9 @@ final class Rounds {
     private void list(Source source, LinkScan.Row row) {
         Known one = known.get(row.url);
         if (one != null && one.item == null) return;          // over since
-        boolean own = source.scan.own(row);
-        List<String> names = own ? row.names() : List.of(row.name);
-        String title = row.among.title;
-        String[] said = Title.apart(Title.of(names, title), own ? Title.topic(names, title, row.top().heading) : "");
+        String[] said = said(row, source.scan.own(row), row.among.title);
         onNow.plays(new OnNow.Way(row.url, source.scan.from(row), said[0], said[1], live(row.item), height(row.item), length(row.item),
-                one == null ? phone.now() : one.at, List.of(source.page)));
+                one == null ? phone.now() : one.at, List.of(source.page)).starting(row.starts));
     }
 
     private void over(Source source) {
@@ -409,6 +424,7 @@ final class Rounds {
         source.at = phone.now();
         if (source.scan != null) {
             store.saved(store.saved().worked(source.page, source.scan.ways()));
+            soon(source);
             for (OnNow.Way way : onNow.ways()) if (!way.url.equals(source.page) && !source.scan.mayLeadTo(way.url)) onNow.gone(way.url, source.page);
         }
         source.scan = null;
@@ -469,7 +485,10 @@ final class Rounds {
 
     private boolean isKnown(Job job) {
         Known one = known.get(job.url);
-        return !job.anew && one != null && phone.now() - one.at < (one.item != null ? OTHERS_MS : NOTHING_MS);
+        if (job.anew || one == null) return false;
+        long begins = onNow.startsAt(job.url);
+        boolean begun = one.item == null && begins > one.at && begins <= phone.now();
+        return !begun && phone.now() - one.at < (one.item != null ? OTHERS_MS : NOTHING_MS);
     }
 
     /** The stream itself, without its page. */

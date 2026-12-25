@@ -31,6 +31,8 @@ final class LinkScan {
         final int layer;
         /** What the page's link stands under, see {@link PageLinks.Link#heading}. */
         final String heading;
+        /** See {@link PageLinks.Link#starts}. */
+        final long starts;
         private final int number;
         final List<Row> below = new ArrayList<>();
         /** Of this page alone, without those below. */
@@ -47,6 +49,7 @@ final class LinkScan {
             url = link.url;
             name = link.name;
             heading = link.heading;
+            starts = link.starts;
             this.above = above;
             this.number = number;
             layer = above == null ? 1 : above.layer + 1;
@@ -304,6 +307,18 @@ final class LinkScan {
             if (waits != null) return waits;
         }
         return null;
+    }
+
+    /** Links that say when something begins there, and lead to nothing that plays now. */
+    List<Row> soon(long now) {
+        List<Row> soon = new ArrayList<>();
+        for (Row top : rows) if (top.first == null) soon(top, now, soon);
+        return soon;
+    }
+
+    private void soon(Row row, long now, List<Row> soon) {
+        if (row.starts > now && own(row)) soon.add(row);
+        for (Row one : row.below) soon(one, now, soon);
     }
 
     /** What to look at first the next time. */

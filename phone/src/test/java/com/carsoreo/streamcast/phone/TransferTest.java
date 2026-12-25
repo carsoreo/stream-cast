@@ -58,7 +58,8 @@ public class TransferTest {
         OnNow now = store.onNow();
         for (OnNow.Way way : now.ways()) now.gone(way.url);
         now.plays(new OnNow.Way(A + "1", A, "North - South", "Football", true, 0, 0, System.currentTimeMillis(), Set.of(A)));
-        for (OnNow.Entry entry : now.entries(System.currentTimeMillis())) now.favourite(entry, true);
+        for (String word : now.marks.words()) now.marks.remove(word);
+        for (OnNow.Entry entry : now.entries(System.currentTimeMillis())) now.marks.favourite(entry, true);
         activity = Robolectric.buildActivity(MainActivity.class).setup().get();
         transfer = ReflectionHelpers.getField(activity, "transfer");
     }
@@ -98,8 +99,8 @@ public class TransferTest {
         for (String no : new String[]{"192.168", "secret", "token", "way", "cameras"}) assertFalse(no, file.contains(no));
         // A new phone.
         store.saved(Saved.parse(null).with(A, "My name"));
-        store.onNow().favourites().forEach(one -> store.onNow().favourite(store.onNow().entries(System.currentTimeMillis()).get(0), false));
-        assertTrue(store.onNow().favourites().isEmpty());
+        store.onNow().marks.favourites().forEach(one -> store.onNow().marks.favourite(store.onNow().entries(System.currentTimeMillis()).get(0), false));
+        assertTrue(store.onNow().marks.favourites().isEmpty());
         open(file);
         AlertDialog dialog = (AlertDialog) ShadowAlertDialog.getLatestDialog();
         assertEquals("1 page  ·  1 favorite\n\nSecond  ·  b.example", ((TextView) dialog.findViewById(android.R.id.message)).getText().toString());
@@ -108,7 +109,7 @@ public class TransferTest {
         settle();
         assertEquals(2, store.saved().pages.size());
         assertEquals("My name", store.saved().pages.get(0).name);
-        assertEquals("[north / south # football]", store.onNow().favourites().toString());
+        assertEquals("[north / south # football]", store.onNow().marks.favourites().toString());
         assertEquals(View.VISIBLE, activity.findViewById(R.id.now_list).getVisibility());
         open(file);
         assertEquals("Nothing new", ShadowToast.getTextOfLatestToast());

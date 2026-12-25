@@ -101,6 +101,26 @@
     <string name="play_from">Play from %s</string>
     <string name="keep_on_top">Add to favorites</string>
     <string name="not_on_top">Remove from favorites</string>
+    <string name="add_word">Add “%s” to favorites</string>
+    <string name="remove_word">Remove “%s” from favorites</string>
+    <string name="word_hint">Team or word</string>
+    <string name="hide_today">Hide today</string>
+    <string name="hide">Hide for good</string>
+    <string name="hidden_today">Hidden today</string>
+    <string name="hidden_for_good">Hidden for good</string>
+    <string name="show_again">Show again</string>
+    <string name="not_in_on_now_today">Hide from On now today</string>
+    <string name="not_in_on_now">Hide from On now</string>
+    <string name="in_on_now">Show in On now</string>
+    <string name="page_hidden">Not in On now</string>
+    <string name="page_hidden_today">Not in On now today</string>
+    <string name="soon">Soon</string>
+    <string name="starts">Starts %s</string>
+    <string name="starts_in">Starts in %d\u00A0min</string>
+    <plurals name="hidden">
+        <item quantity="one">%d hidden</item>
+        <item quantity="other">%d hidden</item>
+    </plurals>
     <plurals name="pages_done">
         <item quantity="one">%1$d of %2$d page…</item>
         <item quantity="other">%1$d of %2$d pages…</item>

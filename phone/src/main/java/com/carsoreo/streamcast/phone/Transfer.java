@@ -10,6 +10,7 @@ import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
+import com.carsoreo.streamcast.link.Marks;
 import com.carsoreo.streamcast.link.Saved;
 import com.carsoreo.streamcast.link.SavedFile;
 import com.carsoreo.streamcast.link.Urls;
@@ -51,7 +52,7 @@ final class Transfer {
 
     void export() {
         SavedFile file = file();
-        List<String> words = new ArrayList<>(List.of(counts(file.pages.size(), file.favourites.size())));
+        List<String> words = new ArrayList<>(List.of(counts(file.pages.size(), file.favourites.size() + file.words.size())));
         if (!file.leftOut.isEmpty()) words.add(activity.getString(R.string.left_out, names(file.leftOut)));
         if (!file.shortened.isEmpty()) words.add(activity.getString(R.string.without_key, names(file.shortened)));
         new AlertDialog.Builder(activity).setTitle(R.string.export_pages).setMessage(String.join("\n\n", words)).setNeutralButton(R.string.cancel, null)
@@ -123,8 +124,11 @@ final class Transfer {
             String host = Urls.host(page.getKey());
             if (!saved.has(page.getKey())) pages.add(page.getValue().equals(host) ? host : page.getValue() + "  ·  " + host);
         }
-        List<String> favourites = new ArrayList<>(file.favourites);
-        favourites.removeAll(store.onNow().favourites());
+        Marks marks = store.onNow().marks;
+        List<String> favourites = new ArrayList<>(file.favourites), all = new ArrayList<>(file.words);
+        favourites.removeAll(marks.favourites());
+        all.removeIf(marks::has);
+        favourites.addAll(all);
         if (pages.isEmpty() && favourites.isEmpty()) {
             say(R.string.nothing_new);
             return;
@@ -132,7 +136,7 @@ final class Transfer {
         String words = counts(pages.size(), favourites.size()) + (pages.isEmpty() ? "" : "\n\n" + String.join("\n", few(pages)));
         new AlertDialog.Builder(activity).setTitle(R.string.import_pages).setMessage(words).setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.add, (d, i) -> {
             store.saved(file.into(store.saved()));
-            store.onNow().addFavourites(file.favourites);
+            file.into(marks);
             store.keepOnNow();
             added.run();
         }).show();
@@ -156,7 +160,7 @@ final class Transfer {
     }
 
     private SavedFile file() {
-        return SavedFile.of(store.saved(), store.onNow().favourites());
+        return SavedFile.of(store.saved(), store.onNow().marks);
     }
 
     private static byte[] bytes(SavedFile file) {

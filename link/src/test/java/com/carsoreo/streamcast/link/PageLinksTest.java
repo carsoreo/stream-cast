@@ -52,6 +52,13 @@ public class PageLinksTest {
     }
 
     @Test
+    public void whenItBegins() {
+        links.put(new JSONObject().put("url", "https://hub.example/a").put("name", "North - South").put("starts", 1_766_610_000_000L)).put(new JSONObject().put("url", "https://hub.example/b").put("starts", "soon"));
+        link("https://hub.example/c", "C");
+        assertEquals("[1766610000000, 0, 0]", all().stream().map(l -> l.starts).collect(Collectors.toList()).toString());
+    }
+
+    @Test
     public void nothingAtHomeAndNothingThatActs() {
         for (String url : new String[]{"http://192.168.0.1/reboot", "http://10.0.0.5:8080/", "http://127.0.0.1/x", "http://[::1]/x", "http://router/x", "http://nas.local/x", "http://box.home.arpa/x", "http://0.0.0.0/x",
                 "https://hub.example/?action=logout", "https://hub.example/list?id=3&do=delete&x=1", "https://hub.example/delete/5"}) link(url, "Watch");
