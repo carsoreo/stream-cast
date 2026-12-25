@@ -20,7 +20,6 @@ import com.carsoreo.streamcast.link.PageLinks;
 import com.carsoreo.streamcast.link.Saved;
 import com.carsoreo.streamcast.link.Urls;
 
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -343,24 +342,22 @@ final class Panel implements LinkScan.Listener {
         Saved.Page page = store.saved().pages.get(at);
         Marks marks = store.onNow().marks;
         Marks.Hidden hidden = marks.page(page.url, System.currentTimeMillis());
-        List<CharSequence> what = new ArrayList<>();
-        for (int name : new int[]{R.string.open_page_only, R.string.rename, R.string.remove}) what.add(activity.getString(name));
-        if (hidden != null) what.add(activity.getString(R.string.in_on_now));
-        else for (int name : new int[]{R.string.not_in_on_now_today, R.string.not_in_on_now}) what.add(activity.getString(name));
-        new AlertDialog.Builder(activity).setTitle(page.name).setItems(what.toArray(new CharSequence[0]), (d, i) -> {
-            if (i == 0) openPage(page.url, null);
-            else if (i == 1) rename(page);
-            else if (i == 2) remove(page);
-            else if (hidden != null) marks.show(hidden);
-            else marks.hidePage(page.url, i == 3 ? Marks.endOfDay(System.currentTimeMillis(), ZoneId.systemDefault()) : 0);
-            store.keepOnNow();
-            if (visible()) show();
-        }).show();
+        Offer offer = new Offer(activity, page.name).add(R.string.open_page_only, () -> openPage(page.url, null)).add(R.string.rename, () -> rename(page)).add(R.string.remove, () -> remove(page));
+        if (hidden != null) offer.add(R.string.in_on_now, () -> marked(() -> marks.show(hidden)));
+        else offer.hide(R.string.not_in_on_now_today, R.string.not_in_on_now, until -> marked(() -> marks.hidePage(page.url, until)));
+        offer.show();
         return true;
+    }
+
+    private void marked(Runnable change) {
+        change.run();
+        store.keepOnNow();
+        show();
     }
 
     private void remove(Saved.Page page) {
         store.saved(store.saved().without(page.url));
+        show();
         browser.panelChanged();
     }
 

@@ -21,6 +21,8 @@ import com.carsoreo.streamcast.link.TvLink;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -45,7 +47,7 @@ public final class CastService extends Service implements Session.Listener {
     // One process, one main thread: the activity and the service hand things over here.
     private static Order order;
     private static Session session;
-    private static Runnable watcher;
+    private static final Set<Runnable> watchers = new LinkedHashSet<>();
     private static CastService running;
     /** The other pages with the same thing, or null. */
     private static Tries tries;
@@ -63,14 +65,21 @@ public final class CastService extends Service implements Session.Listener {
 
     /** Is told when something changes. */
     static void watch(Runnable changed) {
-        watcher = changed;
+        watchers.add(changed);
     }
 
-    /** A screen that is closed says so late, when the next one may already be watching. */
     static void unwatch(Runnable changed) {
-        if (watcher != changed) return;
-        watcher = null;
-        if (session != null) session.watched = false;
+        watchers.remove(changed);
+        if (session != null && watchers.isEmpty()) session.watched = false;
+    }
+
+    private static void tellAll() {
+        for (Runnable watcher : new ArrayList<>(watchers)) watcher.run();
+    }
+
+    /** What a page is being looked at for while nothing is on the TV yet, or null. */
+    static String lookingFor() {
+        return session != null || looking().isEmpty() ? null : tries.title();
     }
 
     /**
@@ -98,7 +107,7 @@ public final class CastService extends Service implements Session.Listener {
             public void changed() {
                 if (running != null && running.looks && looking().isEmpty()) running.leave();
                 else if (running != null && session != null) running.changed();
-                else if (watcher != null) watcher.run();
+                else tellAll();
             }
 
             @Override
@@ -221,7 +230,7 @@ public final class CastService extends Service implements Session.Listener {
         looks(false);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
-        if (watcher != null) watcher.run();
+        tellAll();
     }
 
     @Override
@@ -232,7 +241,7 @@ public final class CastService extends Service implements Session.Listener {
             shown = now;
             show();
         }
-        if (watcher != null) watcher.run();
+        tellAll();
     }
 
     @Override
@@ -265,7 +274,7 @@ public final class CastService extends Service implements Session.Listener {
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
         }
-        if (watcher != null) watcher.run();
+        tellAll();
     }
 
     @Override
@@ -311,15 +320,15 @@ public final class CastService extends Service implements Session.Listener {
     }
 
     private Notification notification() {
-        boolean looking = session == null && !looking().isEmpty();
+        String looking = lookingFor();
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_cast)
                 .setColor(getColor(R.color.accent))
-                .setContentTitle(session != null ? session.title() : looking ? tries.title() : getString(R.string.app_name))
+                .setContentTitle(session != null ? session.title() : looking != null ? looking : getString(R.string.app_name))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
-        if (looking) builder.setContentText(getString(R.string.checking)).addAction(action("stop", R.string.stop));
+        if (looking != null) builder.setContentText(getString(R.string.checking)).addAction(action("stop", R.string.stop));
         if (session != null) {
             builder.setContentText(words(this, session));
             boolean paused = session.field("state").equals("paused");

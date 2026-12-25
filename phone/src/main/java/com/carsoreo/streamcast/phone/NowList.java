@@ -3,7 +3,6 @@ package com.carsoreo.streamcast.phone;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -33,18 +32,15 @@ import com.carsoreo.streamcast.link.OnNow;
 import com.carsoreo.streamcast.link.Saved;
 import com.carsoreo.streamcast.link.Stream;
 
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.LongConsumer;
 
 /** What plays on all saved pages, in one list. */
 final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
@@ -430,51 +426,37 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     }
 
     private boolean held(Line line) {
-        Map<CharSequence, Runnable> what = new LinkedHashMap<>();
-        if (line.kind == Kind.ENTRY) {
-            favourite(what, line.entry);
-            what.put(activity.getString(R.string.open_page_only), () -> openPage(line.entry));
-            hide(what, until -> onNow.marks.hide(line.entry, until));
-            // With several pages somebody may want to choose.
-            if (line.entry.ways.size() > 1 && !line.entry.soon) for (OnNow.Way way : line.entry.ways) {
-                what.put(activity.getString(R.string.play_from, wayName(line.entry, way)), () -> {
-                    List<OnNow.Way> first = new ArrayList<>(line.entry.ways);
-                    first.remove(way);
-                    first.add(0, way);
-                    play(line.entry, first);
-                });
-            }
-            choose(line.entry.title, what);
-        } else if (line.kind == Kind.WITHOUT) {
-            what.put(activity.getString(R.string.open_page_only), () -> tapped(line));
-            hide(what, until -> onNow.marks.hidePage(line.page.url, until));
-            choose(line.page.name, what);
+        if (line.kind == Kind.WITHOUT) {
+            Saved.Page page = line.page;
+            new Offer(activity, page.name).add(R.string.open_page_only, () -> tapped(line)).hide(R.string.hide_today, R.string.hide, until -> marked(() -> onNow.marks.hidePage(page.url, until))).show();
+        } else if (line.kind == Kind.ENTRY) {
+            offer(line.entry);
         }
         return true;
     }
 
-    private void favourite(Map<CharSequence, Runnable> what, OnNow.Entry entry) {
-        if (entry.favourite) what.put(activity.getString(R.string.not_on_top), () -> marked(() -> onNow.marks.favourite(entry, false)));
-        for (String word : entry.words) what.put(activity.getString(R.string.remove_word, word), () -> marked(() -> onNow.marks.remove(word)));
-        if (entry.first()) return;
-        Runnable itself = () -> marked(() -> onNow.marks.favourite(entry, true));
-        what.put(activity.getString(R.string.keep_on_top), entry.teams.isEmpty() ? itself : () -> {
+    private void offer(OnNow.Entry entry) {
+        Offer offer = new Offer(activity, entry.title);
+        Runnable favourite = () -> marked(() -> onNow.marks.favourite(entry, !entry.favourite));
+        if (entry.favourite) offer.add(R.string.not_on_top, favourite);
+        for (String word : entry.words) offer.add(activity.getString(R.string.remove_word, word), () -> marked(() -> onNow.marks.remove(word)));
+        if (!entry.first()) offer.add(R.string.keep_on_top, entry.teams.isEmpty() ? favourite : () -> {
             // This match, or one of the two wherever they play.
-            Map<CharSequence, Runnable> which = new LinkedHashMap<>();
-            which.put(entry.title, itself);
-            for (String team : entry.teams) which.put(team, () -> marked(() -> onNow.marks.add(team)));
-            choose(activity.getString(R.string.keep_on_top), which);
+            Offer which = new Offer(activity, activity.getString(R.string.keep_on_top)).add(entry.title, favourite);
+            for (String team : entry.teams) which.add(team, () -> marked(() -> onNow.marks.add(team)));
+            which.show();
         });
-    }
-
-    private void hide(Map<CharSequence, Runnable> what, LongConsumer hide) {
-        what.put(activity.getString(R.string.hide_today), () -> marked(() -> hide.accept(Marks.endOfDay(now(), ZoneId.systemDefault()))));
-        what.put(activity.getString(R.string.hide), () -> marked(() -> hide.accept(0)));
-    }
-
-    private void choose(CharSequence title, Map<CharSequence, Runnable> what) {
-        List<Runnable> all = new ArrayList<>(what.values());
-        new AlertDialog.Builder(activity).setTitle(title).setItems(what.keySet().toArray(new CharSequence[0]), (d, at) -> all.get(at).run()).show();
+        offer.add(R.string.open_page_only, () -> openPage(entry)).hide(R.string.hide_today, R.string.hide, until -> marked(() -> onNow.marks.hide(entry, until)));
+        // With several pages somebody may want to choose.
+        if (entry.ways.size() > 1 && !entry.soon) for (OnNow.Way way : entry.ways) {
+            offer.add(activity.getString(R.string.play_from, wayName(entry, way)), () -> {
+                List<OnNow.Way> first = new ArrayList<>(entry.ways);
+                first.remove(way);
+                first.add(0, way);
+                play(entry, first);
+            });
+        }
+        offer.show();
     }
 
     /** The page; numbered when it has several links to the same thing. */
@@ -627,7 +609,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
             below.setTextColor(activity.getColor(looking || on ? R.color.accent_text : R.color.text_quiet));
             below.setMaxLines(2);
             below.setVisibility(below.length() == 0 ? View.GONE : View.VISIBLE);
-            // What a tap does. Pale: not looked at since the app was open the last time.
+            // The mark says what a tap does. Pale: not looked at since the app was open the last time.
             boolean plays = entry && !line.entry.soon, word = line.kind == Kind.WORD, hidden = line.kind == Kind.HIDDEN;
             mark.setVisibility(plays || word || hidden ? View.VISIBLE : View.GONE);
             mark.setImageResource(plays ? R.drawable.ic_cast : hidden ? R.drawable.ic_show : isWord() ? R.drawable.ic_star_full : R.drawable.ic_star);
