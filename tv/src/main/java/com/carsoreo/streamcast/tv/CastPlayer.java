@@ -326,7 +326,7 @@ final class CastPlayer {
                 if (problem == Problem.REFUSED) fail(R.string.error_refused, lastStatus);
                 else if (problem == Problem.NETWORK || problem == Problem.BEHIND_LIVE) fail(R.string.error_network);
                 else if (problem == Problem.NOT_VIDEO) fail(R.string.error_not_video);
-                else if (problem == Problem.FORMAT) fail(R.string.error_format);
+                else if (problem == Problem.FORMAT || problem == Problem.DECODER) fail(R.string.error_format);
                 else if (problem == Problem.PROTECTED) fail(R.string.error_protected);
                 else fail(R.string.error_other, error.getErrorCodeName().replace("ERROR_CODE_", ""));
         }

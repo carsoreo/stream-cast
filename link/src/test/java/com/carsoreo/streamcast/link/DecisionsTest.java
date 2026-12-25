@@ -52,6 +52,7 @@ public class DecisionsTest {
         assertEquals(Step.TO_LIVE, tv.next(Problem.BEHIND_LIVE, 0, 0));
         assertEquals(Step.GIVE_UP, tv.next(Problem.FORMAT, 60_000, 60_000));
         assertEquals(Step.GIVE_UP, tv.next(Problem.PROTECTED, 0, 0));
+        assertEquals("the app before may still have the decoder", Step.RETRY, new Recovery().next(Problem.DECODER, 0, 0));
         assertEquals(Step.RETRY, tv.next(Problem.OTHER, 0, 0));
     }
 

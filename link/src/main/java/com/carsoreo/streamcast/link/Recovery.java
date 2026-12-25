@@ -12,6 +12,8 @@ public final class Recovery {
         /** Something came, but no video: many sites answer a link that ran out with a page. */
         NOT_VIDEO,
         FORMAT,
+        /** It could not begin: the format is wrong, or the app before still has the TV's only decoder. */
+        DECODER,
         PROTECTED,
         OTHER
     }
@@ -46,6 +48,7 @@ public final class Recovery {
                 return ++asks <= MOST_ASKS ? Step.ASK_PHONE : Step.GIVE_UP;
             case NOT_VIDEO:
                 return playedMs > 0 && ++asks <= MOST_ASKS ? Step.ASK_PHONE : Step.GIVE_UP;
+            case DECODER:
             case OTHER:
                 return ++retries <= 2 ? Step.RETRY : Step.GIVE_UP;
             default:

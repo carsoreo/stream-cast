@@ -67,6 +67,8 @@ final class Panel implements LinkScan.Listener {
     private final TextView title, status, empty;
     private final Rows adapter = new Rows();
     private Shows shows = Shows.NOTHING;
+    /** What the browser knows of. */
+    private Shows told = Shows.NOTHING;
     private LinkScan scan;
     private List<Line> lines = List.of();
     /** Also the links without a stream. */
@@ -298,9 +300,11 @@ final class Panel implements LinkScan.Listener {
         field.setText(page.name);
         field.setSingleLine();
         field.selectAll();
+        field.setBackgroundResource(R.drawable.button_quiet);
+        int gap = Math.round(24 * activity.getResources().getDisplayMetrics().density);
+        field.setPadding(gap * 2 / 3, gap / 2, gap * 2 / 3, gap / 2);
         FrameLayout around = new FrameLayout(activity);
-        int gap = Math.round(20 * activity.getResources().getDisplayMetrics().density);
-        around.setPadding(gap, gap / 2, gap, 0);
+        around.setPadding(gap, gap * 2 / 3, gap, gap / 3);
         around.addView(field);
         new AlertDialog.Builder(activity).setTitle(R.string.rename).setView(around).setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.ok, (d, i) -> {
             String name = field.getText().toString().trim();
@@ -322,7 +326,6 @@ final class Panel implements LinkScan.Listener {
 
     private void show() {
         lines = shows == Shows.STREAMS && scan != null ? lines() : List.of();
-        boolean before = view.getVisibility() == View.VISIBLE;
         view.setVisibility(visible() ? View.VISIBLE : View.GONE);
         if (shows == Shows.SAVED) {
             String url = browser.web().getUrl();
@@ -345,7 +348,9 @@ final class Panel implements LinkScan.Listener {
         }
         status.setVisibility(status.length() == 0 ? View.GONE : View.VISIBLE);
         adapter.notifyDataSetChanged();
-        if (before != visible()) browser.panelChanged();
+        if (shows == told) return;
+        told = shows;
+        browser.panelChanged();
     }
 
     private final class Rows extends BaseAdapter {

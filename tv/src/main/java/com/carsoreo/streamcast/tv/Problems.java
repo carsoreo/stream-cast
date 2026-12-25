@@ -24,6 +24,7 @@ final class Problems {
             case PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED:
                 return Problem.NOT_VIDEO;
             case PlaybackException.ERROR_CODE_DECODER_INIT_FAILED:
+                return Problem.DECODER;
             case PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES:
             case PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED:
                 return Problem.FORMAT;

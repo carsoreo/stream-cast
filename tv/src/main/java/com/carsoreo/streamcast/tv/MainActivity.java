@@ -60,13 +60,16 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
     private boolean relayed;
     private long readyAt, calmUntil, noSoundAt;
 
-    private View frame, idle, overlay, codePanel, opens, forgetButton;
+    private View frame, cover, idle, overlay, codePanel, opens, forgetButton;
     private TextView message, code, forget, opensNow, status, toLive, toChoices;
     private ProgressBar progress;
     private SubtitleView subtitles;
     private ChoicePanel choices;
 
-    private final Runnable hideOverlay = () -> overlay.setVisibility(View.GONE);
+    private final Runnable hideOverlay = () -> {
+        overlay.setVisibility(View.GONE);
+        update();
+    };
     private final Runnable hideCode = () -> showCode(null);
     private final Runnable hideMessage = this::update;
     private final Runnable hideError = () -> {
@@ -83,8 +86,10 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
         Log.setLogLevel(Log.LOG_LEVEL_OFF);          // the player's: its errors can hold addresses
         setContentView(R.layout.activity_main);
         frame = findViewById(R.id.frame);
+        cover = findViewById(R.id.cover);
         idle = findViewById(R.id.idle);
         overlay = findViewById(R.id.overlay);
+        overlay.addOnLayoutChangeListener((v, l, t, r, b, l0, t0, r0, b0) -> lift());
         codePanel = findViewById(R.id.code_panel);
         message = findViewById(R.id.message);
         code = findViewById(R.id.code);
@@ -113,12 +118,18 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
         cast.player.setVideoSurfaceView((SurfaceView) findViewById(R.id.video));
         AspectRatioFrameLayout shape = findViewById(R.id.frame);
         subtitles.setCues(null);          // those of the time before
+        cover.setVisibility(View.VISIBLE);
         subtitles.setUserDefaultStyle();
         subtitles.setUserDefaultTextSize();
         cast.player.addListener(new Player.Listener() {
             @Override
             public void onVideoSizeChanged(VideoSize size) {
                 if (size.height > 0) shape.setAspectRatio(size.width * size.pixelWidthHeightRatio / size.height);
+            }
+
+            @Override
+            public void onRenderedFirstFrame() {
+                cover.setVisibility(View.GONE);
             }
 
             /** Also when another app has taken the sound. */
@@ -163,7 +174,11 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
         if (again && !state.plays(stream.id)) return;          // meanwhile somebody may have pressed Back
         state.opened(stream, relayed);
         begin(stream, relayed);
-        if (!again) choices.hide();
+        if (!again) {
+            choices.hide();
+            cover.setVisibility(View.VISIBLE);          // else the last picture of the stream before stays under the new title
+            subtitles.setCues(null);
+        }
         cast.play(stream, again);
         if (!again) showOverlay();
     }
@@ -350,13 +365,20 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
             if (noSoundAt == 0) noSoundAt = SystemClock.elapsedRealtime();
             if (SystemClock.elapsedRealtime() - noSoundAt < NO_SOUND_MS) text = getString(R.string.no_sound);
         }
-        // Not over the title and the time.
-        message.setTranslationY(overlay.getVisibility() == View.VISIBLE ? overlay.getPaddingTop() - overlay.getHeight() : 0);
+        lift();
         message.setVisibility(text == null ? View.GONE : View.VISIBLE);
         message.setText(text);
         message.setTextColor(getColor(bad ? R.color.error_text : R.color.text));
         if (overlay.getVisibility() == View.VISIBLE) fillOverlay(player);
         toChoices.setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** Neither a message nor the subtitles over the title and the time. */
+    private void lift() {
+        int up = overlay.getVisibility() == View.VISIBLE ? Math.min(0, overlay.getPaddingTop() - overlay.getHeight()) : 0;
+        message.setTranslationY(up);
+        // The picture may end above the lower edge of the screen, and its subtitles with it. Half of the shade is too dark for them.
+        subtitles.setTranslationY(Math.min(0, up == 0 ? 0 : up - overlay.getPaddingTop() / 2 + ((View) frame.getParent()).getHeight() - frame.getBottom()));
     }
 
     private void fillOverlay(Player player) {
@@ -448,7 +470,7 @@ public final class MainActivity extends Activity implements Reception.Screen, Ca
             showCode(null);
         } else if (choices.visible()) {
             choices.back();
-        } else if (watching && overlay.getVisibility() == View.VISIBLE && cast.player.getPlayWhenReady()) overlay.setVisibility(View.GONE);
+        } else if (watching && overlay.getVisibility() == View.VISIBLE && cast.player.getPlayWhenReady()) hideOverlay.run();
         else if (watching) leave();
         else super.onBackPressed();
     }

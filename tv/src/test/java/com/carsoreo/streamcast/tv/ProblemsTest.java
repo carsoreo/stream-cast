@@ -18,7 +18,8 @@ public class ProblemsTest {
         assertEquals(Problem.BEHIND_LIVE, Problems.of(PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW, 0));
         assertEquals(Problem.NOT_VIDEO, Problems.of(PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED, 0));
         assertEquals(Problem.NOT_VIDEO, Problems.of(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, 0));
-        assertEquals(Problem.FORMAT, Problems.of(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, 0));
+        assertEquals(Problem.DECODER, Problems.of(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, 0));
+        assertEquals(Problem.FORMAT, Problems.of(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, 0));
         assertEquals(Problem.PROTECTED, Problems.of(PlaybackException.ERROR_CODE_DRM_UNSPECIFIED, 0));
         assertEquals(Problem.OTHER, Problems.of(PlaybackException.ERROR_CODE_UNSPECIFIED, 0));
     }
