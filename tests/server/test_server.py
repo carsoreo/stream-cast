@@ -94,6 +94,13 @@ class Rules(unittest.TestCase):
             self.assertEqual(len(links), 0 if number % 10 == 0 else 13 if number % 3 == 2 else 8, title)
             self.assertLessEqual(set(links), set(server.MODES))
 
+    def test_timetables(self):
+        for number in server.TIMES:
+            title, body = server.times_page(number, self.clock.now)
+            self.assertEqual(body.count("<a href="), len(server.TIMES[number]), title)
+        self.assertIn(f'data-start="{int(self.clock.now) + 240}"', body)
+        self.assertIn('datetime="2023-11-14T22:13:20Z"', server.times_page(1, self.clock.now)[1])
+
     def test_no_way_out_of_the_folder(self):
         for path in ("360/../aes.bin", "../server.py", "360/..\\aes.bin", "aes.bin", "360/"):
             self.assertIsNone(self.site.answer("live", path), path)
@@ -126,6 +133,11 @@ class OverHttp(unittest.TestCase):
         _, headers, body = self.get(f"{self.page}/watch/{mode}")
         sent = {"Cookie": headers["Set-Cookie"].split(";")[0], "Referer": self.page + "/", "Origin": self.page}
         return re.search(rb"'(http://[^']+)'", body)[1].decode(), sent
+
+    def test_a_stream_that_begins_later(self):
+        now = int(server.time.time())
+        self.assertIn(b"Not yet", self.get(f"{self.page}/later/{now + 60}/live/North%20-%20South")[2])
+        self.assertIn(b"master.m3u8", self.get(f"{self.page}/later/{now - 1}/live/North%20-%20South")[2])
 
     def test_page_then_stream(self):
         link, sent = self.open("live")

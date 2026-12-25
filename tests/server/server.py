@@ -112,7 +112,8 @@ class Site:
         self.secret = secrets.token_bytes(16)
         self.visitors = {}          # cookie -> (User-Agent, address)
         self.count = CLIP // SEGMENT
-        self.start = clock() - 1000 * SEGMENT
+        self.begun = clock()
+        self.start = self.begun - 1000 * SEGMENT
 
     def visit(self, cookie, agent, address):
         if cookie not in self.visitors:
@@ -284,6 +285,29 @@ def site_page(number):
     return f"Test site {number}", '<nav><a href="/sites">All sites</a><a href="/login">Login</a></nav>' + body + '<footer><a href="/privacy">Privacy</a></footer>'
 
 
+# Timetables: what begins when, in ways that a machine can read. Minutes after the server has begun, heading, over it, words, how the time is written.
+TIMES = {
+    1: [(0, "Premier League", "Football", "Northtown vs Southport | Premier League", "time"), (4, "Premier League", "Football", "Hillside vs Bayview", "time"), (45, "Group C", "World Cup", "Lakeland vs Riverland", "time"),
+        (45, "Group D", "World Cup", "Moorland vs Iceland", "time"), (400, "Concerts", "", "Harbour Brass Band", "time")],
+    2: [(0, "Football", "", "FC Northtown - Southport", "data"), (4, "Football", "", "Bayview-Hillside", "data"), (47, "Football", "", "Riverland at Lakeland", "data"), (90, "Rugby Union", "", "Lakeland - Riverland", "zone"),
+        (2000, "Football", "", "Next week - Far away", "time"), (30, "Football", "", "Nobody - Knows When", "none")],
+}
+
+
+def times_page(number, begun):
+    body, before = "", ()
+    for minutes, heading, over, words, how in TIMES[number]:
+        at = begun + minutes * 60
+        utc = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at))
+        when = {"time": f'<time datetime="{utc}Z">{utc[11:16]}</time>', "data": f'<span data-start="{int(at)}" data-updated="{int(at) + 7200}">{utc[11:16]}</span>',
+                "zone": f'<time datetime="{time.strftime("%Y-%m-%dT%H:%M", time.gmtime(at + 7200))}+0200">later</time>', "none": f'<time datetime="{utc}">{utc[11:16]}</time>'}[how]
+        if before != (over, heading):
+            body += (f"<h2>{over}</h2>" if over and over not in before else "") + f"<h{3 if over else 2}>{heading}</h{3 if over else 2}>"
+        before = over, heading
+        body += f'<table><tr><td>{when}</td><td>{html.escape(words)}</td><td><a href="/later/{int(at)}/live/{urllib.parse.quote(words, safe="")}">Watch</a></td></tr></table>'
+    return f"Timetable {number}", f"<h1>Timetable {number}</h1>{body}"
+
+
 PLAY = '<video id="v" controls muted autoplay playsinline></video><p id="s"></p><script src="/player.js"></script><script>play({mode!r}, {link!r})</script>'
 BUTTON = '<div id="p" class="{name}" style="width:100%;max-width:640px;height:200px;background:#222;border-radius:12px;display:flex;align-items:center;justify-content:center;cursor:pointer">&#9654;</div>'
 
@@ -313,7 +337,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         mode = path[len("/watch/"):] if path.startswith("/watch/") else None
         if path == "/":
-            body = "".join(f'<a href="/watch/{m}">{html.escape(t)}</a>' for m, t in MODES.items()) + '<a href="/popups">Pop-ups</a><a href="/hub">Hub</a><a href="/ways">Ways to a player</a><a href="/sites">Many sites</a>'
+            body = "".join(f'<a href="/watch/{m}">{html.escape(t)}</a>' for m, t in MODES.items()) + '<a href="/popups">Pop-ups</a><a href="/hub">Hub</a><a href="/ways">Ways to a player</a><a href="/sites">Many sites</a><a href="/times/1">Timetable 1</a><a href="/times/2">Timetable 2</a>'
             self.reply(200, "text/html", PAGE.format(title="Test streams", body=body))
         elif path == "/ways":
             body = "".join(f'<a href="/way/{n}">{html.escape(t)}</a>' for n, (t, _) in WAYS.items()) + '<a href="/watch/live?tab" target="_blank">Opens in a new tab</a>'
@@ -323,6 +347,16 @@ class Pages(http.server.BaseHTTPRequestHandler):
         elif path.startswith("/site/") and path[len("/site/"):].isdigit():
             title, body = site_page(int(path[len("/site/"):]))
             self.reply(200, "text/html", PAGE.format(title=title, body=body))
+        elif path in ("/times/1", "/times/2"):
+            title, body = times_page(int(path[-1]), self.site.begun)
+            self.reply(200, "text/html", PAGE.format(title=title, body=body))
+        elif path.startswith("/later/") and len(path.split("/")) == 5 and path.split("/")[2].isdigit() and path.split("/")[3] in MODES:
+            _, _, at, mode, title = path.split("/")
+            title = html.escape(urllib.parse.unquote(title))
+            if self.site.clock() < int(at):
+                self.reply(200, "text/html", PAGE.format(title=title, body="Not yet"))
+            else:
+                self.player(PLAY, mode, title)
         elif path == "/worker.js":
             self.reply(200, "text/javascript", "onmessage=function(e){fetch(e.data,{credentials:'include'}).then(r=>r.text()).then(t=>postMessage(t.length))}")
         elif path == "/go":
