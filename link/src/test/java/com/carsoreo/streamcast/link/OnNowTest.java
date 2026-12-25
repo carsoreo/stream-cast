@@ -5,6 +5,7 @@ import org.junit.Test;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -542,6 +543,24 @@ public class OnNowTest {
             now.plays(way("https://p" + i + ".example/", "East vs West", "Premier League", 0));
             assertEquals(2, now.entries(NOW).size());
         }
+    }
+
+    /** Every stream that is found asks whether it is hidden or a favorite. */
+    @Test(timeout = 10_000)
+    public void norWithManyMarks() {
+        List<String> marks = new ArrayList<>();
+        for (int i = 0; i < 500; i++) {
+            OnNow other = OnNow.parse(null, NOW);
+            other.plays(way(A, "Ash" + i + " vs Birch" + i, "Football", 0));
+            now.marks.hide(other.entries(NOW).get(0), 0);
+            marks.add("cedar" + i + " / elm" + i + " # football");
+        }
+        now.marks.addFavourites(marks);
+        for (int i = 0; i < 400; i++) now.plays(way("https://p" + i + ".example/", "Oak" + i + " vs Pine" + i, "Football", 0));
+        long before = System.nanoTime();
+        for (int i = 0; i < 100; i++) now.groups(SAVED, false, "", NOW);
+        long each = (System.nanoTime() - before) / 100_000;
+        assertTrue(each + " µs", each < 20_000);
     }
 
     @Test

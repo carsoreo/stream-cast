@@ -167,7 +167,8 @@ public final class Marks {
     }
 
     public boolean isHidden(OnNow.Entry entry, long now) {
-        return hidden(now).stream().anyMatch(one -> one.page == null && isAbout(one.key, entry));
+        for (Hidden one : hidden.values()) if (one.page == null && (one.until == 0 || one.until > now) && isAbout(one.key, entry)) return true;
+        return false;
     }
 
     /** Null when it is shown. */
@@ -208,8 +209,10 @@ public final class Marks {
 
     /** Clubs meet in several sports; but not every page says in which. */
     private static boolean isAbout(String mark, OnNow.Entry entry) {
-        int end = mark.lastIndexOf(ABOUT);
-        if (end < 0 || !entry.keys.contains(mark.substring(0, end))) return false;
+        // Every entry asks about every mark: most have another name.
+        int end = -1;
+        for (String key : entry.keys) if (mark.startsWith(key) && mark.startsWith(ABOUT, key.length())) end = Math.max(end, key.length());
+        if (end < 0 || end != mark.lastIndexOf(ABOUT)) return false;
         String topic = mark.substring(end + ABOUT.length());
         return topic.isEmpty() || entry.topic.isEmpty() || topic.equals(Title.topicKey(entry.topic));
     }
