@@ -251,6 +251,7 @@ Errors have a status and one word: 400 `json` `stream` `command`, 403 `pair` `co
 with this `id` is no longer on) `closed` (the app would have to be on the screen), 429 `wait`.
 
 `away`, `choices`, `choose` and `closed` are new in 1.1. The phone app and the TV app of 1.0 work with those of 1.1, without what is new.
+1.2 changes nothing here: its phone app goes with the TV app of 1.0 or 1.1.
 
 ## Safety
 
