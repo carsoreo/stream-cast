@@ -80,6 +80,13 @@ class Rules(unittest.TestCase):
             self.assertIn(b - a, (0, in_a))          # one that slides out of the window is counted from then on
             self.assertIn(b + in_b - a - in_a, (0, 1))
 
+    def test_a_playlist_with_choices(self):
+        video, live = (self.site.answer(mode, "master.m3u8")[1] for mode in ("choice", "choice-live"))
+        self.assertEqual((video.count("TYPE=AUDIO"), video.count("TYPE=SUBTITLES"), video.count("STREAM-INF")), (2, 3, 3))
+        self.assertEqual((live.count("TYPE=AUDIO"), live.count("TYPE=SUBTITLES"), live.count("STREAM-INF")), (2, 0, 2))
+        for path in re.findall(r'URI="([^"]+)"', video):
+            self.assertIsNotNone(self.site.answer("choice", path), path)
+
     def test_no_way_out_of_the_folder(self):
         for path in ("360/../aes.bin", "../server.py", "360/..\\aes.bin", "aes.bin", "360/"):
             self.assertIsNone(self.site.answer("live", path), path)

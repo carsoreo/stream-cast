@@ -13,7 +13,7 @@ function play(mode, link) {
     return text.split('\n').filter(function (l) { return l && l[0] !== '#'; }).map(function (l) { return new URL(l, base).href; });
   }
   if (mode === 'file' || mode === 'tag' || mode === 'bare') { video.src = link; return; }
-  if (mode === 'dash') { get(link, 'text').then(function () { say('Manifest loaded'); }, function (e) { say(e.message); }); return; }
+  if (mode === 'dash' || mode.indexOf('choice') === 0) { get(link, 'text').then(function () { say('Manifest loaded'); }, function (e) { say(e.message); }); return; }
 
   var buffer = null, seen = {};
   function append(bytes) {

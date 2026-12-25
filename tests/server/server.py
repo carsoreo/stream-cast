@@ -16,7 +16,7 @@ KEY = bytes(range(16))
 # What a site with Widevine puts into its playlist: a box with the name of the system and next to nothing in it.
 PSSH = base64.b64encode(bytes.fromhex("00000022" "70737368" "00000000" "edef8ba979d64acea3c827dcd51d21ed" "00000002" "0801")).decode()
 IV = "0x" + "0123456789abcdef" * 2
-TYPES = {"m3u8": "application/vnd.apple.mpegurl", "mpd": "application/dash+xml", "m4s": "video/iso.segment", "ts": "video/mp2t", "mp4": "video/mp4", "key": "application/octet-stream"}
+TYPES = {"m3u8": "application/vnd.apple.mpegurl", "mpd": "application/dash+xml", "m4s": "video/iso.segment", "ts": "video/mp2t", "mp4": "video/mp4", "key": "application/octet-stream", "vtt": "text/vtt"}
 MODES = {
     "live": "Live",
     "aes": "Live, encrypted (AES-128)",
@@ -33,6 +33,9 @@ MODES = {
     "tag": "Video, HLS in a plain video tag",
     "bare": "Video, HLS in a video tag, address without .m3u8",
     "disguised": "Live, playlist that calls itself a style sheet",
+    "choice": "Video, HLS with subtitles, two sounds and three qualities",
+    "choice-live": "Live, two sounds and two qualities",
+    "choice-dash": "Video, DASH with two sounds and three qualities",
 }
 # Pages that do not ask for their stream by themselves, or not in the usual way: name -> (title, mode of the stream)
 WAYS = {
@@ -46,16 +49,23 @@ WAYS = {
 }
 
 
+MEDIA = "2"          # changes with what make_media makes
+SOUNDS = {"cen": ("English", "en"), "cde": ("Deutsch", "de")}
+SUBTITLES = {"en": "English", "de": "Deutsch", "fr": "Français"}
+
+
 def make_media(folder):
-    """A test picture with a clock, silent: fMP4 in two sizes, TS with AES-128, DASH and one MP4."""
+    """A test picture with a clock, silent: fMP4 in two sizes, TS with AES-128, DASH and one MP4; picture, sounds and subtitles one by one."""
     done = os.path.join(folder, "done")
     if os.path.exists(done):
-        return
+        with open(done) as f:
+            if f.read() == MEDIA:
+                return
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise SystemExit("ffmpeg is missing: it makes the test clip.")
     shutil.rmtree(folder, ignore_errors=True)
-    for name in ("360", "180", "aes", "dash"):
+    for name in ("360", "180", "aes", "dash", "c720", "c360", "c180", "cs", "cdash", *SOUNDS):
         os.makedirs(os.path.join(folder, name))
     with open(os.path.join(folder, "aes.bin"), "wb") as f:
         f.write(KEY)
@@ -75,7 +85,23 @@ def make_media(folder):
         "-sc_threshold", "0", "-bf", "0", "-c:a", "copy", *fmp4, "-hls_segment_filename", "180/%d.m4s", "180/list.m3u8")
     run("-i", "clip.mp4", "-c", "copy", *hls, "-hls_key_info_file", "aes.txt", "-hls_segment_filename", "aes/%d.ts", "aes/list.m3u8")
     run("-i", "clip.mp4", "-c", "copy", "-f", "dash", "-seg_duration", str(SEGMENT), "dash/list.mpd")
-    open(done, "w").close()
+    sizes = {"c720": ("1280:720", "2000k"), "c360": ("640:360", "700k"), "c180": ("320:180", "200k")}
+    for name, (size, bits) in sizes.items():
+        run("-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25", "-t", str(CLIP), "-vf", f"scale={size}", "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p",
+            "-b:v", bits, "-g", str(25 * SEGMENT), "-keyint_min", str(25 * SEGMENT), "-sc_threshold", "0", "-bf", "0", *fmp4, "-hls_segment_filename", f"{name}/%d.m4s", f"{name}/list.m3u8")
+    for name in SOUNDS:
+        run("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", str(CLIP), "-c:a", "aac", "-b:a", "96k", *fmp4, "-hls_segment_filename", f"{name}/%d.m4s", f"{name}/list.m3u8")
+    for language, name in SUBTITLES.items():
+        with open(os.path.join(folder, "cs", language + ".vtt"), "w", encoding="utf8", newline="\n") as f:
+            f.write("WEBVTT\n\n" + "\n".join(f"00:{s // 60:02}:{s % 60:02}.000 --> 00:{s // 60:02}:{s % 60:02}.900\n{name} {s}\n" for s in range(CLIP)))
+        with open(os.path.join(folder, "cs", language + ".m3u8"), "w", newline="\n") as f:
+            f.write(f"#EXTM3U\n#EXT-X-TARGETDURATION:{CLIP}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:{CLIP}.0,\n{language}.vtt\n#EXT-X-ENDLIST\n")
+    parts = [os.path.join(folder, name, "list.m3u8") for name in (*sizes, *SOUNDS)]
+    run(*(a for part in parts for a in ("-i", part)), *(a for i in range(len(parts)) for a in ("-map", str(i))), "-c", "copy",
+        *(a for i, (_, language) in enumerate(SOUNDS.values()) for a in (f"-metadata:s:a:{i}", "language=" + language)),
+        "-f", "dash", "-seg_duration", str(SEGMENT), "-adaptation_sets", "id=0,streams=v id=1,streams=3 id=2,streams=4", "cdash/list.mpd")
+    with open(done, "w") as f:
+        f.write(MEDIA)
 
 
 class Site:
@@ -99,7 +125,7 @@ class Site:
 
     def link(self, cookie, mode):
         until = int((self.clock() + self.expires) * 1000)
-        name = {"file": "clip.mp4", "dash": "dash/list.mpd", "hidden": "watch", "bare": "watch", "disguised": "style.css"}.get(mode, "master.m3u8")
+        name = {"file": "clip.mp4", "dash": "dash/list.mpd", "choice-dash": "cdash/list.mpd", "hidden": "watch", "bare": "watch", "disguised": "style.css"}.get(mode, "master.m3u8")
         return f"/s/{until}-{self.sign(cookie, mode, until)}/{mode}/{name}"
 
     def refusal(self, token, mode, headers, address):
@@ -153,7 +179,16 @@ class Site:
         if mode == "file":
             return ("video/mp4", "clip.mp4") if path == "clip.mp4" else None
         if path == "watch" and mode in ("hidden", "bare") or path == "style.css" and mode == "disguised" or path == "master.m3u8":
-            if mode == "aes":
+            if mode in ("choice", "choice-live"):
+                video = mode == "choice"
+                more = ',AUDIO="sound"' + (',SUBTITLES="text"' if video else "")
+                lines = ["#EXTM3U", *(f'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="sound",NAME="{n}",LANGUAGE="{l}",DEFAULT={"YES" if l == "en" else "NO"},AUTOSELECT=YES,CHANNELS="2",URI="{f}/list.m3u8"' for f, (n, l) in SOUNDS.items())]
+                if video:
+                    lines += [f'#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="text",NAME="{n}",LANGUAGE="{l}",AUTOSELECT=YES,URI="cs/{l}.m3u8"' for l, n in SUBTITLES.items()]
+                    lines += ['#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"' + more, "c720/list.m3u8"]
+                lines += ['#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.64001e,mp4a.40.2"' + more, "c360/list.m3u8",
+                          '#EXT-X-STREAM-INF:BANDWIDTH=350000,RESOLUTION=320x180,CODECS="avc1.64000d,mp4a.40.2"' + more, "c180/list.m3u8"]
+            elif mode == "aes":
                 lines = ["#EXTM3U", '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', "aes/list.m3u8"]
             else:
                 missing = ['#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"', "720/list.m3u8"] if mode == "hole" else []
@@ -161,11 +196,11 @@ class Site:
                          '#EXT-X-STREAM-INF:BANDWIDTH=350000,RESOLUTION=320x180,CODECS="avc1.4d400d,mp4a.40.2"', "180/list.m3u8"]
             return "text/css" if mode == "disguised" else TYPES["m3u8"], "\n".join(lines) + "\n"
         folder, _, name = path.partition("/")
-        if folder not in ("360", "180", "aes", "dash") or not name or "/" in name or "\\" in name or ".." in name:
+        if folder not in ("360", "180", "aes", "dash", "c720", "c360", "c180", "cs", "cdash", *SOUNDS) or not name or "/" in name or "\\" in name or ".." in name:
             return None
         if name == "enc.key":
             return kind, KEY
-        if folder in ("aes", "dash") or mode in ("vod", "tag", "bare"):
+        if folder in ("aes", "dash", "cs", "cdash") or mode in ("vod", "tag", "bare", "choice"):
             stored = f"{folder}/{name}"
             if folder != "aes":
                 return kind, stored
