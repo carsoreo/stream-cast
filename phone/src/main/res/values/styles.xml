@@ -80,6 +80,20 @@
         <item name="android:background">@drawable/button_accent</item>
     </style>
 
+    <!-- Of three in a row: with large text the word must not lose its end. -->
+    <style name="Button.Narrow">
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">11sp</item>
+        <item name="android:autoSizeMaxTextSize">15sp</item>
+    </style>
+
+    <style name="Button.Accent.Narrow" parent="Button.Narrow">
+        <item name="android:background">@drawable/button_accent</item>
+    </style>
+
     <style name="Tab">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>

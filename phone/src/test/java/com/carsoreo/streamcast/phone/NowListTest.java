@@ -258,4 +258,17 @@ public class NowListTest {
         start();
         draw("large");
     }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi", fontScale = 2f)
+    public void inTheRemoteAWordKeepsItsEnd() {
+        start();
+        activity.findViewById(R.id.remote).setVisibility(View.VISIBLE);
+        settle();
+        for (int id : new int[]{R.id.remote_pause, R.id.remote_live, R.id.remote_stop}) {
+            TextView button = activity.findViewById(id);
+            assertEquals(button.getText().length(), button.getLayout().getLineEnd(0));
+            assertTrue(button.getLayout().getLineWidth(0) <= button.getWidth() - button.getPaddingLeft() - button.getPaddingRight());
+        }
+    }
 }
