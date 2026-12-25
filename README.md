@@ -87,8 +87,8 @@ opens its list right away; a long press opens only the page, renames or removes 
 With saved pages, the app starts here: every stream that plays right now on any of them, in one list. A tap plays it on the TV. What was found
 the last time is there at once, with its age, and pale until it has been checked again. The rest comes in as it is found.
 
-- **The same thing on several pages is one entry.** The page that worked last goes first. When the TV cannot play that one, the next page is
-  tried by itself, also with the phone's screen off. A long press shows them all, to choose one or to open the page
+- **The same thing on several pages is one entry.** The page that worked last goes first. When the TV cannot play that one, or it has not begun
+  after 40 seconds, the next page is tried by itself, also with the phone's screen off. A long press shows them all, to choose one or to open the page
 - **Topic** groups by what the sites' own headings and links say, such as a league, films or channels; **Page** by saved page. The magnifying
   glass searches titles, topics and pages. **Add to favorites** (long press) keeps something on top whenever it plays
 - Pages without a stream go into one line at the end. Look there for those that want a login or ask whether you are human: tap one to open it,
@@ -100,8 +100,8 @@ in doubt they stay apart, so the same match may be there twice. The tests in `On
 
 The app only looks while the list is on the screen: three pages at a time, two of one site. Pictures and videos are not loaded. What plays is
 checked again after five minutes, mostly without opening its page, a saved page after ten, and a link without a stream after twenty. After
-240 pages or 200 MB in ten minutes it waits for the next ten. On mobile data it waits until you tap **Check**, and it stops while the phone
-passes a stream on to the TV. **Reload** starts from the beginning.
+240 pages or 200 MB in ten minutes it waits for the next ten. On mobile data it waits until you tap **Check**, and the limit is 40 MB. While
+the phone passes a stream on to the TV, it looks for nothing. **Reload** starts from the beginning.
 
 ### Advertising
 

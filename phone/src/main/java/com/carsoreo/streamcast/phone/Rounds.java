@@ -47,6 +47,9 @@ final class Rounds {
         /** False without a network, on mobile data that nobody has allowed, and the like. */
         boolean mayLoad();
 
+        /** The data is somebody's mobile data. */
+        boolean sparing();
+
         /** There is little memory left. */
         boolean tight();
     }
@@ -62,7 +65,7 @@ final class Rounds {
     private static final int EACH = 150;
     private static final int SPELL_MS = 10 * 60_000;
     static final int PAGES_A_SPELL = 240;
-    static final long BYTES_A_SPELL = 200L << 20;
+    static final long BYTES_A_SPELL = 200L << 20, BYTES_OF_MOBILE_DATA = 40L << 20;
     /** So long nobody asks again whether something plays. */
     static final int PLAYS_MS = 5 * 60_000;
     /** Or whether a saved page has other links. */
@@ -418,7 +421,7 @@ final class Rounds {
             opened = 0;
             bytesBefore = phone.received();
         }
-        boolean spent = opened >= PAGES_A_SPELL || phone.received() - bytesBefore > BYTES_A_SPELL;
+        boolean spent = opened >= PAGES_A_SPELL || phone.received() - bytesBefore > (phone.sparing() ? BYTES_OF_MOBILE_DATA : BYTES_A_SPELL);
         int open = 0;
         for (Job job : going) if (!job.light) open++;
         boolean full = spent || open >= (phone.tight() ? 1 : AT_ONCE);

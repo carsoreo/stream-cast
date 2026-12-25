@@ -120,6 +120,20 @@ public class TriesTest implements Tries.Memory, Tries.Tv {
     }
 
     @Test
+    public void oneThatNeverBeginsIsLeftToo() {
+        known.addAll(Set.of(A, B));
+        begin(A, B);
+        tries.said(A, "loading", false);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30));
+        assertEquals("play a", done());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(11));
+        assertEquals("failed a, play b", done());
+        tries.said(B, "loading", false);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(100));
+        assertEquals("there is no other: the TV may go on trying", "", done());
+    }
+
+    @Test
     public void nothingAnywhere() {
         begin(A, B);
         open.remove(A).done(null, null, true, null);

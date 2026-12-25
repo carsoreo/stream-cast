@@ -50,6 +50,9 @@ final class Tries {
         void nothing();
     }
 
+    /** The TV itself tries for a minute and a half and more. With another page at hand nobody waits that long. */
+    private static final int STUCK_MS = 40_000;
+
     private final String title;
     private final List<OnNow.Way> ways;
     private final LinkScan.Checker checker;
@@ -61,6 +64,7 @@ final class Tries {
     /** Something was on the TV: then its error says enough. */
     private boolean played, steady, over;
     private String state = "";
+    private final Runnable stuck = this::stuck;
 
     /** @param ways the best first */
     Tries(String title, List<OnNow.Way> ways, LinkScan.Checker checker, Memory memory) {
@@ -136,13 +140,24 @@ final class Tries {
         if (over || now == null || looking != null || !now.url.equals(page) || renewing) return;
         if (state.equals(this.state)) return;
         this.state = state;
+        handler.removeCallbacks(stuck);
         if (state.equals("error")) {
-            memory.tried(now, false);
-            next();
+            failed();
+        } else if (state.equals("loading")) {
+            handler.postDelayed(stuck, STUCK_MS);
         } else if (state.equals("playing") && !steady) {
             OnNow.Way way = now;
             handler.postDelayed(() -> steady(way), Recovery.STEADY_MS);
         }
+    }
+
+    private void stuck() {
+        if (!over && now != null && looking == null && state.equals("loading") && !ways.isEmpty()) failed();
+    }
+
+    private void failed() {
+        memory.tried(now, false);
+        next();
     }
 
     /** The page that is being opened for it, or null. */

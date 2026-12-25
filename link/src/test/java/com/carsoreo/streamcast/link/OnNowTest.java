@@ -172,8 +172,9 @@ public class OnNowTest {
         now.plays(way(C, "The Long Clip", "", 60_000));
         now.plays(way(A, "Channel 5", "", 0));
         now.plays(way(A, "Eagle Nest", "", 0));
-        assertEquals("Football[East - West, North - South] MATCHES[Upper vs Lower] CHANNELS[Channel 5] LIVE[Eagle Nest] VIDEOS[The Long Clip]", groups(false, ""));
-        assertEquals("https://a.example/[Channel 5, Eagle Nest, North - South] https://b.example/[East - West, North - South, Upper vs Lower] https://c.example/[The Long Clip]", groups(true, ""));
+        now.plays(way(A, "Channel 11", "", 0));
+        assertEquals("Football[East - West, North - South] MATCHES[Upper vs Lower] CHANNELS[Channel 5, Channel 11] LIVE[Eagle Nest] VIDEOS[The Long Clip]", groups(false, ""));
+        assertEquals("https://a.example/[Channel 5, Channel 11, Eagle Nest, North - South] https://b.example/[East - West, North - South, Upper vs Lower] https://c.example/[The Long Clip]", groups(true, ""));
         assertEquals("Football[North - South]", groups(false, "  sou NORTH"));
         assertEquals("the page's name counts too", "VIDEOS[The Long Clip]", groups(false, "films"));
         assertEquals("", groups(false, "orth"));

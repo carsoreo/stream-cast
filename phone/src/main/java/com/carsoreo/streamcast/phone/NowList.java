@@ -67,6 +67,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     /** News is collected for so long. */
     private static final int SHOW_MS = 700;
     private static final int KEEP_MS = 10_000;
+    private static final int MOST_NAMES = 2;
 
     private final Activity activity;
     private final Store store;
@@ -354,7 +355,8 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
     private String names(Set<String> pages, String but) {
         List<String> names = new ArrayList<>();
         for (Saved.Page page : store.saved().pages) if (pages.contains(page.url) && !page.url.equals(but)) names.add(page.name);
-        return String.join(", ", names);
+        int more = names.size() - MOST_NAMES;
+        return String.join(", ", more > 0 ? names.subList(0, MOST_NAMES) : names) + (more > 0 ? " +" + more : "");
     }
 
     private String below(Line line) {
@@ -482,6 +484,11 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         Session session = CastService.session();
         boolean needed = session != null && session.state != null && session.state.optBoolean("relayed");          // the stream on the TV goes through this phone
         return !needed && network.getActiveNetwork() != null && (allowed || !network.isActiveNetworkMetered());
+    }
+
+    @Override
+    public boolean sparing() {
+        return network.isActiveNetworkMetered();
     }
 
     @Override

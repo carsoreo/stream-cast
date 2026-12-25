@@ -327,7 +327,7 @@ public final class OnNow {
     public List<Group> groups(Saved saved, boolean byPage, String search, long now) {
         List<Entry> entries = entries(now);
         entries.removeIf(entry -> !fits(entry, saved, search));
-        entries.sort(Comparator.comparing((Entry entry) -> !entry.live()).thenComparing(entry -> String.join(" ", Title.words(entry.title))).thenComparing(entry -> entry.id));
+        entries.sort(Comparator.comparing((Entry entry) -> !entry.live()).thenComparing(entry -> inOrder(entry.title)).thenComparing(entry -> entry.id));
         Group favourites = new Group(Kind.FAVOURITES, "");
         Map<String, Group> some = byPage ? new LinkedHashMap<>() : new TreeMap<>();
         if (byPage) for (Saved.Page page : saved.pages) some.put(page.url, new Group(Kind.PAGE, page.url));
@@ -348,6 +348,13 @@ public final class OnNow {
         groups.add(0, favourites);
         groups.removeIf(group -> group.entries.isEmpty());
         return groups;
+    }
+
+    /** Channel 2 before channel 11. */
+    private static String inOrder(String title) {
+        StringBuilder all = new StringBuilder();
+        for (String word : Title.words(title)) all.append(word.matches("\\d{1,8}") ? "0".repeat(9 - word.length()) : "").append(word).append(' ');
+        return all.toString();
     }
 
     private static Kind kind(Entry entry) {

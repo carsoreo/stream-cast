@@ -86,6 +86,11 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
     }
 
     @Override
+    public boolean sparing() {
+        return false;
+    }
+
+    @Override
     public boolean tight() {
         return tight;
     }
