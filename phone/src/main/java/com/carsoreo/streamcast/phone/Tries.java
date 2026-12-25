@@ -77,6 +77,10 @@ final class Tries {
         this.memory = memory;
     }
 
+    String title() {
+        return title;
+    }
+
     void begin(Tv tv) {
         this.tv = tv;
         next();

@@ -161,9 +161,7 @@ public final class MainActivity extends Activity {
             if (CastService.session() != null) CastService.session().command("live", 0);
         });
         remoteStop = findViewById(R.id.remote_stop);
-        remoteStop.setOnClickListener(v -> {
-            if (CastService.session() != null) CastService.session().stop();
-        });
+        remoteStop.setOnClickListener(v -> CastService.stop());
         remoteSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int to, boolean byHand) {

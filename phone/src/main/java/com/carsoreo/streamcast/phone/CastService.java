@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.widget.Toast;
 
 import com.carsoreo.streamcast.link.OnNow;
@@ -28,6 +29,8 @@ public final class CastService extends Service implements Session.Listener {
 
     private static final int NOTIFICATION = 1;
     private static final String CHANNEL = "tv";
+    /** Many pages may have the same thing, but nobody waits longer. */
+    private static final long LOOKS_MS = 10 * 60_000;
 
     private static final class Order {
         TvLink tv;
@@ -49,6 +52,9 @@ public final class CastService extends Service implements Session.Listener {
 
     private Store store;
     private String shown;
+    /** A page is being looked at, and nothing is on the TV yet. From behind another app Android would not let the service begin when there is. */
+    private boolean looks;
+    private PowerManager.WakeLock awake;
 
     /** What is on the TV now, or null. */
     static Session session() {
@@ -90,7 +96,8 @@ public final class CastService extends Service implements Session.Listener {
 
             @Override
             public void changed() {
-                if (running != null && session != null) running.changed();
+                if (running != null && running.looks && looking().isEmpty()) running.leave();
+                else if (running != null && session != null) running.changed();
                 else if (watcher != null) watcher.run();
             }
 
@@ -99,6 +106,23 @@ public final class CastService extends Service implements Session.Listener {
                 Toast.makeText(app, R.string.no_stream, Toast.LENGTH_SHORT).show();
             }
         });
+        if (session != null || looking().isEmpty()) return;
+        if (running != null && running.looks) {
+            running.show();
+            return;
+        }
+        try {
+            app.startForegroundService(new Intent(app, CastService.class));
+        } catch (IllegalStateException e) {
+            only(null);          // the app is no longer on the screen, and from there nothing could be played
+        }
+    }
+
+    /** Nor does another page get its turn. */
+    static void stop() {
+        only(null);
+        if (session != null) session.stop();
+        else if (running != null && running.looks) running.leave();
     }
 
     private static void only(Tries now) {
@@ -133,7 +157,7 @@ public final class CastService extends Service implements Session.Listener {
         order.page = page;
         order.from = from;
         order.places = places;
-        if (running != null && session != null) {
+        if (running != null && (session != null || running.looks)) {
             running.begin();          // with the screen off Android allows no start
             return;
         }
@@ -149,6 +173,7 @@ public final class CastService extends Service implements Session.Listener {
         super.onCreate();
         running = this;
         store = new Store(this);
+        awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "streamcast:look");
         NotificationChannel channel = new NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW);
         channel.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
@@ -160,11 +185,14 @@ public final class CastService extends Service implements Session.Listener {
         else startForeground(NOTIFICATION, notification());
         if (order != null) {
             begin();
+        } else if (intent != null && "stop".equals(intent.getAction())) {
+            stop();
+            if (session == null) stopSelf();
         } else if (session == null) {
-            stopSelf();
+            looks(!looking().isEmpty());
+            if (!looks) stopSelf();
         } else if (intent != null && intent.getAction() != null) {
-            if (intent.getAction().equals("stop")) session.stop();
-            else if (intent.getAction().equals("bring")) session.bring();
+            if (intent.getAction().equals("bring")) session.bring();
             else session.command(intent.getAction(), 0);
         }
         return START_NOT_STICKY;
@@ -178,7 +206,22 @@ public final class CastService extends Service implements Session.Listener {
         if (before != null) before.end(true);
         session = new Session(this, next.tv, next.stream, next.linkAt, next.page, next.from, next.onTv, this);
         session.places = next.places;
+        looks(false);
         changed();
+    }
+
+    private void looks(boolean now) {
+        looks = now;
+        if (now && !awake.isHeld()) awake.acquire(LOOKS_MS);
+        else if (!now && awake.isHeld()) awake.release();
+    }
+
+    /** No page had a stream, or nobody wants it any more. */
+    private void leave() {
+        looks(false);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+        if (watcher != null) watcher.run();
     }
 
     @Override
@@ -187,7 +230,7 @@ public final class CastService extends Service implements Session.Listener {
         String now = session == null ? "" : session.title() + words(this, session) + session.field("state");
         if (!now.equals(shown)) {
             shown = now;
-            getSystemService(NotificationManager.class).notify(NOTIFICATION, notification());
+            show();
         }
         if (watcher != null) watcher.run();
     }
@@ -229,7 +272,12 @@ public final class CastService extends Service implements Session.Listener {
     public void onDestroy() {
         super.onDestroy();
         running = null;
+        looks(false);
         if (session != null) session.end(false);
+    }
+
+    private void show() {
+        getSystemService(NotificationManager.class).notify(NOTIFICATION, notification());
     }
 
     /** One or two words for what the TV is doing. */
@@ -263,13 +311,15 @@ public final class CastService extends Service implements Session.Listener {
     }
 
     private Notification notification() {
+        boolean looking = session == null && !looking().isEmpty();
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_cast)
                 .setColor(getColor(R.color.accent))
-                .setContentTitle(session == null ? getString(R.string.app_name) : session.title())
+                .setContentTitle(session != null ? session.title() : looking ? tries.title() : getString(R.string.app_name))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
+        if (looking) builder.setContentText(getString(R.string.checking)).addAction(action("stop", R.string.stop));
         if (session != null) {
             builder.setContentText(words(this, session));
             boolean paused = session.field("state").equals("paused");
