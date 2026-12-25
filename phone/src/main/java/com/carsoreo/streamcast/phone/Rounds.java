@@ -347,8 +347,20 @@ final class Rounds {
 
     private void scan(Source source, PageLinks links) {
         Set<String> worked = Set.copyOf(store.saved().worked(source.page));
+        // One that plays something itself is no list of links to players: what it links to is worth a look, but nothing behind that.
+        boolean itself = onNow.at(source.page) != null;
         source.scan = new LinkScan(source.page, worked, (url, from, done) -> {
-            Job job = ask(worked.contains(url) || onNow.at(url) != null ? Rank.PLAYED : Rank.LINK, url, from, false, done);
+            Job job = ask(worked.contains(url) || onNow.at(url) != null ? Rank.PLAYED : Rank.LINK, url, from, false, !itself ? done : new LinkCheck.Done() {
+                @Override
+                public void trying() {
+                    done.trying();
+                }
+
+                @Override
+                public void done(Found among, Found.Item item, boolean again, PageLinks links) {
+                    done.done(among, item, again, null);
+                }
+            });
             return job::cancel;
         }, new LinkScan.Listener() {
             @Override

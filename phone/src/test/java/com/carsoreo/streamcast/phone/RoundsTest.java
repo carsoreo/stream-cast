@@ -330,6 +330,18 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
     }
 
     @Test
+    public void behindAPageThatPlaysItselfNobodyGoesFar() {
+        save("one.example/");
+        run();
+        plays("one.example/", "one.example/a=News", "one.example/b=Other channel");
+        nothing("one.example/a", "one.example/a1=More news");
+        plays("one.example/b");
+        assertEquals("[]", open());
+        assertFalse(rounds.busy());
+        assertEquals("one1 Other channel1", list());
+    }
+
+    @Test
     public void nothingIsLoadedWhileNobodyLooksOrOnMobileData() {
         save("one.example/", "two.example/");
         mayLoad = false;
