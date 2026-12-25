@@ -392,6 +392,22 @@ public class RoundsTest implements Rounds.Eyes, Rounds.Phone {
     }
 
     @Test
+    public void whatIsOverBeforeTheRoundIsDoesNotComeBack() {
+        save("one.example/");
+        run();
+        nothing("one.example/", "one.example/a=Ash - Birch", "one.example/b=Other");
+        plays("one.example/a");
+        wait(Rounds.PLAYS_MS + 15_000);
+        asked.remove("one.example/a").accept(false);
+        wait(SITE_PAUSE);
+        nothing("one.example/a");
+        assertEquals("", list());
+        nothing("one.example/b");
+        assertFalse(rounds.busy());
+        assertEquals("", list());
+    }
+
+    @Test
     public void anewMeansAnew() {
         all("one.example/a=Ash - Birch", "one.example/b=B");
         plays("one.example/a");
