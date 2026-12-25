@@ -206,3 +206,8 @@ stream and the token.
 If this saved you some time, you can buy me a coffee. It stays free either way.
 
 [![Buy me a coffee](https://img.shields.io/badge/Buy_me_a_coffee-187542?style=for-the-badge&logo=buymeacoffee&logoColor=white)](https://buymeacoffee.com/carsore)
+
+## License
+
+[GPL 3.0](LICENSE), as the advertising list in the phone app is under it too. The font Inter is under the SIL Open Font License, see
+`FONT-LICENSE-OFL.txt`. Only cast what you are allowed to watch.
