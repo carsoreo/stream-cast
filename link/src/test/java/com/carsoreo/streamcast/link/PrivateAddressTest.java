@@ -13,7 +13,7 @@ public class PrivateAddressTest {
 
     @Test
     public void home() throws Exception {
-        for (String a : new String[]{"192.168.1.5", "10.1.2.3", "172.16.0.1", "172.31.255.1", "127.0.0.1", "169.254.1.1", "::1", "fe80::1", "fd12::1", "::ffff:192.168.1.5"}) {
+        for (String a : new String[]{"192.168.0.5", "10.1.2.3", "172.16.0.1", "172.31.255.1", "127.0.0.1", "169.254.1.1", "::1", "fe80::1", "fd12::1", "::ffff:192.168.0.5"}) {
             assertTrue(a, PrivateAddress.ok(InetAddress.getByName(a)));
         }
     }
@@ -28,10 +28,10 @@ public class PrivateAddressTest {
 
     @Test
     public void typed() {
-        assertEquals("192.168.1.50:47810", PrivateAddress.clean(" 192.168.1.50 ", 47810));
-        assertEquals("192.168.1.50:81", PrivateAddress.clean("http://192.168.1.50:81/", 47810));
+        assertEquals("192.168.0.20:47810", PrivateAddress.clean(" 192.168.0.20 ", 47810));
+        assertEquals("192.168.0.20:81", PrivateAddress.clean("http://192.168.0.20:81/", 47810));
         assertEquals("[fd12::1]:47810", PrivateAddress.clean("[fd12::1]", 47810));
-        for (String typed : new String[]{null, "", "tv.example", "8.8.8.8", "192.168.1", "192.168.1.256", "192.168.1.5:0", "192.168.1.5:70000", "192.168.1.5/x", "192.168.1.5@8.8.8.8", "[x]"}) {
+        for (String typed : new String[]{null, "", "tv.example", "8.8.8.8", "192.168.0", "192.168.0.256", "192.168.0.5:0", "192.168.0.5:70000", "192.168.0.5/x", "192.168.0.5@8.8.8.8", "[x]"}) {
             assertNull(typed, PrivateAddress.clean(typed, 47810));
         }
     }

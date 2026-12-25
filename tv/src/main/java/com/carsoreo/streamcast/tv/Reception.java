@@ -161,7 +161,7 @@ final class Reception implements TvServer.Tv {
         return waiting;
     }
 
-    /** "192.168.1.50", with the port when it is not the usual one; null without a network. */
+    /** "192.168.0.20", with the port when it is not the usual one; null without a network. */
     String address() {
         return address == null || server == null ? null : address + (server.port() == TvServer.PORT ? "" : ":" + server.port());
     }

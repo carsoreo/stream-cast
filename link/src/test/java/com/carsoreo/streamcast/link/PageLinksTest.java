@@ -53,12 +53,12 @@ public class PageLinksTest {
 
     @Test
     public void nothingAtHomeAndNothingThatActs() {
-        for (String url : new String[]{"http://192.168.1.1/reboot", "http://10.0.0.5:8080/", "http://127.0.0.1/x", "http://[::1]/x", "http://router/x", "http://nas.local/x", "http://box.home.arpa/x", "http://0.0.0.0/x",
+        for (String url : new String[]{"http://192.168.0.1/reboot", "http://10.0.0.5:8080/", "http://127.0.0.1/x", "http://[::1]/x", "http://router/x", "http://nas.local/x", "http://box.home.arpa/x", "http://0.0.0.0/x",
                 "https://hub.example/?action=logout", "https://hub.example/list?id=3&do=delete&x=1", "https://hub.example/delete/5"}) link(url, "Watch");
         link("https://hub.example/?q=delete-me-not", "A").link("https://10.example.com/", "B").link("https://local.example/x", "C");
         assertEquals("/?q=delete-me-not https://10.example.com/ https://local.example/x", urls());
-        String home = "http://192.168.1.5/";
-        String answer = new JSONObject().put("page", home).put("links", new JSONArray().put(new JSONObject().put("url", "http://192.168.1.6/x"))).toString();
+        String home = "http://192.168.0.5/";
+        String answer = new JSONObject().put("page", home).put("links", new JSONArray().put(new JSONObject().put("url", "http://192.168.0.6/x"))).toString();
         assertEquals("from home to home", 1, PageLinks.of(home, answer, url -> false).links.size());
     }
 

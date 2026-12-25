@@ -11,7 +11,7 @@ public class TypedTest {
     public void addresses() {
         assertEquals("https://a.example/x?y=1", Typed.address(" a.example/x?y=1 "));
         assertEquals("http://a.example", Typed.address("http://a.example"));
-        assertEquals("http://192.168.1.5:8080/watch", Typed.address("192.168.1.5:8080/watch"));
+        assertEquals("http://192.168.0.5:8080/watch", Typed.address("192.168.0.5:8080/watch"));
         assertEquals("https://8.8.8.8", Typed.address("8.8.8.8"));
         assertEquals("https://a.example/v", Typed.address("A title\nhttps://a.example/v"));
     }

@@ -32,7 +32,7 @@ public final class PrivateAddress {
         return host.indexOf('.') < 0 || host.matches(".*\\.(local|lan|home|internal|localhost|home\\.arpa|fritz\\.box)\\.?");
     }
 
-    /** "192.168.1.50", with or without a port, http:// and a slash: made "192.168.1.50:47810". Null when it is not on a home network. */
+    /** "192.168.0.20", with or without a port, http:// and a slash: made "192.168.0.20:47810". Null when it is not on a home network. */
     public static String clean(String typed, int usualPort) {
         if (typed == null) return null;
         String text = typed.trim().replaceFirst("(?i)^http://", "").replaceFirst("/+$", "");

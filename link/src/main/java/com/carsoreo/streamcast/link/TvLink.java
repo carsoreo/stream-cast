@@ -35,7 +35,7 @@ public final class TvLink {
         }
     }
 
-    /** "192.168.1.50:47810" */
+    /** "192.168.0.20:47810" */
     public final String address;
     private final String token;
 
