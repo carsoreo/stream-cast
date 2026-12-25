@@ -66,10 +66,10 @@ public final class OnNow {
             title = before != null ? before.title : Title.of(name);
             this.over = over;
             boolean known = before != null && before.over.equals(over);
-            String about = topic + " · " + (title.around.length() > LONGEST_AROUND ? title.topic : title.around);
+            String about = topic + " · " + title.belongs, around = topic + " · " + title.around + " · " + over;
             topics = known ? before.topics : topics(topic, title);
-            sports = known ? before.sports : Sport.in(about + " · " + over);
-            apart = known ? before.apart : Title.settingApart(topic + " · " + title.around + " · " + over);
+            sports = known ? before.sports : Sport.in(around);
+            apart = known ? before.apart : Title.settingApart(around);
             numbers = known ? before.numbers : Title.numbers(about);
             telling = known ? before.telling : Title.telling(about);
             this.topic = topic;
@@ -227,8 +227,6 @@ public final class OnNow {
     private static final long SOON_MS = 12 * 3_600_000L;
     /** Sites round it, or count from before the kick-off. */
     private static final long SAME_START_MS = 30 * 60_000;
-    /** What stands around a title may be a sentence: then the numbers in it say nothing. */
-    private static final int LONGEST_AROUND = 80;
     private static final Set<String> CHANNEL_WORDS = Set.of("tv", "channel", "channels", "kanal", "canal", "radio", "news");
 
     private final Map<String, Way> ways = new LinkedHashMap<>();
@@ -504,7 +502,7 @@ public final class OnNow {
         Map<String, Group> some = byPage ? new LinkedHashMap<>() : new TreeMap<>();
         // A league goes to its sport where some pages only say the sport.
         Set<String> sports = new HashSet<>();
-        for (Entry entry : entries) if (isSport(entry)) sports.add(entry.sport);
+        for (Entry entry : entries) if (isSport(entry) && !entry.first() && !entry.soon) sports.add(entry.sport);
         if (byPage) for (Saved.Page page : saved.pages) some.put(page.url, new Group(Kind.PAGE, page.url));
         for (Entry entry : entries) {
             if (entry.first()) {
@@ -516,7 +514,7 @@ public final class OnNow {
             } else {
                 Kind kind = kind(entry);
                 String name = kind == Kind.TOPIC ? entry.topic : "";
-                boolean league = Sport.in(name).isEmpty() && sports.contains(entry.sport);
+                boolean league = kind == Kind.TOPIC && Sport.in(name).isEmpty() && sports.contains(entry.sport);
                 Group group = some.computeIfAbsent(kind.ordinal() + (league || isSport(entry) ? entry.sport : Title.topicKey(name)), k -> new Group(kind, league ? "" : name));
                 group.entries.add(entry);
                 if (league) continue;

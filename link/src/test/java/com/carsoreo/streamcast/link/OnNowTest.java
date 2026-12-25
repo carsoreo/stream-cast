@@ -116,6 +116,7 @@ public class OnNowTest {
             assertEquals("Premier League", Title.of(other).topic);
             assertEquals(13, Title.of(other).text.length() + (other.contains(" - S") ? 0 : -1));
         }
+        assertTrue("a sentence is no league", same("All the best matches of this long and cold weekend: North vs South", "North - South"));
         assertTrue(same("North vs South | Women", "Women's Football", "North vs South (Women)", ""));
         assertFalse(same("North vs South | Women's Premier League", "North vs South | Premier League"));
         for (String other : new String[]{"North vs South | Tactics", "North vs South | Camera", "North vs South | Press Room", "North vs South | League Draw", "North vs South | Interviews"}) assertFalse(other, same("North vs South", other));
@@ -162,6 +163,11 @@ public class OnNowTest {
         assertEquals("College Football[Upper - Lower] Premier League[North - South] Second Division[East - West]", groups(false, ""));
         now.plays(way(C, "Left - Right", "LIVE FOOTBALL", 0));
         assertEquals("College Football[Upper - Lower] LIVE FOOTBALL[East - West, Left - Right, North - South]", groups(false, ""));
+        now.plays(under(way(C, "Hill vs Dale", "", 0), "Football"));
+        now.plays(way(C, "This vs That", "", 0));
+        assertEquals("one group without a topic", "MATCHES[Hill vs Dale, This vs That]", groups(false, "").replaceFirst(".*] (?=MATCHES)", ""));
+        now.marks.add("left");
+        assertEquals("the one with the name of the sport stands elsewhere", "FAVOURITES[Left - Right] College Football[Upper - Lower] Premier League[North - South] Second Division[East - West]", groups(false, "").split(" MATCHES")[0]);
     }
 
     @Test

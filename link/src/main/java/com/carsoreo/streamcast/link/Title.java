@@ -64,7 +64,9 @@ public final class Title {
     public final String text;
     /** The league in "League: North vs South" or "North vs South | League", or empty. */
     public final String topic;
-    /** All that stands around the names and says what they belong to, also when it is too long to be a topic. */
+    /** The leagues, groups and the like in front of the names and behind them, but for whole sentences. */
+    final String belongs;
+    /** Everything that stands around the names, without {@link #behind}. */
     final String around;
     /** Two against each other. A dash alone may also stand between a film and its second name, so there it takes a time as well. */
     public final boolean match;
@@ -90,7 +92,7 @@ public final class Title {
     /** Of what is no match, or may be none. @param maybe the sides it would have, or null */
     private Title(String text, Title maybe) {
         this.text = text;
-        topic = around = behind = "";
+        topic = belongs = around = behind = "";
         match = certain = false;
         time = -1;
         at = maybe != null && maybe.at;
@@ -100,9 +102,10 @@ public final class Title {
         plain = formerKey = String.join(" ", words(text));
     }
 
-    private Title(String text, String topic, String around, boolean match, int time, String left, String right, boolean at, String behind, String formerKey) {
+    private Title(String text, String topic, String belongs, String around, boolean match, int time, String left, String right, boolean at, String behind, String formerKey) {
         this.text = text;
         this.topic = isTopic(topic) ? topic : "";
+        this.belongs = belongs;
         this.around = around;
         this.match = match;
         certain = true;
@@ -146,7 +149,7 @@ public final class Title {
         } while (!whole.equals(before));
         // With a time or a league next to it, "North at South" is no concert.
         boolean match = maybe != null && maybe.at && (maybe.time >= 0 || Sport.isCompetition(maybe.around));
-        return match ? new Title(maybe.text, maybe.topic, maybe.around, true, maybe.time, maybe.teams.get(0), maybe.teams.get(1), true, maybe.behind, String.join(" ", words(whole))) : new Title(whole, maybe);
+        return match ? new Title(maybe.text, maybe.topic, maybe.belongs, maybe.around, true, maybe.time, maybe.teams.get(0), maybe.teams.get(1), true, maybe.behind, String.join(" ", words(whole))) : new Title(whole, maybe);
     }
 
     /** @param loose also where two sides are only one way to read it @return null when it is not two against each other */
@@ -178,27 +181,26 @@ public final class Title {
         String left = rest.substring(0, between.start()), right = rest.substring(end);
         if (between.find()) return null;          // three names, or two matches: nobody knows which belong together
         int cut = lastEnd(left, strong ? "\\s[-–—|·]\\s|[:|]\\s" : "\\s[|·]\\s|[:|]\\s");
-        String around = cut < 0 ? "" : left.substring(0, cut).replaceAll("[\\s:|·\\-–—]+$", ""), topic = around;
+        String around = cut < 0 ? "" : left.substring(0, cut).replaceAll("[\\s:|·\\-–—]+$", ""), topic = around, belongs = isTopic(around) ? around : "";
         if (cut >= 0) left = left.substring(cut);
         String text = rest.substring(Math.max(0, cut)).trim(), behind = "";
         Matcher further = Pattern.compile(strong ? "\\s?[|(\\[,]\\s?|\\s[-–—·]\\s" : "\\s?[|(\\[,]\\s?|\\s·\\s").matcher(right);
         if (further.find()) {
             behind = right.substring(further.end()).replaceAll("[\\s)\\]]+$", "");
             right = right.substring(0, further.start());
-            boolean belongs = Sport.isCompetition(behind) || LETTER.matcher(behind).matches();
-            if (belongs || onlySetsApart(behind)) {
-                // It says what they belong to: that is a topic, wherever it stands.
-                if (belongs) {
-                    text = rest.substring(Math.max(0, cut), end + further.start()).trim();
-                    if (!isTopic(topic)) topic = behind;
-                }
-                around = around + " " + behind;
+            boolean league = Sport.isCompetition(behind), group = LETTER.matcher(behind).matches();
+            if (league || group || onlySetsApart(behind)) {
+                // It says what they belong to, as if it stood in front of them.
+                if (league) text = rest.substring(Math.max(0, cut), end + further.start()).trim();
+                if (league && !isTopic(topic)) topic = behind;
+                if (league || group) belongs = belongs + " · " + behind;
+                around = around + " · " + behind;
                 behind = "";
             }
         }
         if (!isName(left) || !isName(right) || sides(left, right).indexOf('/') < 0) return null;
         if (loose && !(isCapital(left) && isCapital(right))) return null;
-        return new Title(text, topic, around, strong || time >= 0, time, left, right, loose && strong, behind, null);
+        return new Title(text, topic, belongs, around, strong || time >= 0, time, left, right, loose && strong, behind, null);
     }
 
     /** "Women", "U19 Highlights". */
