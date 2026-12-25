@@ -557,7 +557,7 @@ public final class MainActivity extends Activity {
         String url = web.getUrl();
         PopupMenu menu = new PopupMenu(this, at, Gravity.END);
         if (Urls.isWeb(url)) menu.getMenu().add(0, 1, 0, Ads.allowedOn(url) ? R.string.block_ads : R.string.allow_ads);
-        menu.getMenu().add(0, 5, 0, R.string.favourites);
+        menu.getMenu().add(0, 5, 0, R.string.favourite_teams);
         if (transfer.hasSomething()) menu.getMenu().add(0, 3, 0, R.string.export_pages);
         menu.getMenu().add(0, 4, 0, R.string.import_pages);
         menu.getMenu().add(0, 2, 0, R.string.report);

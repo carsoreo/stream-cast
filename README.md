@@ -92,7 +92,7 @@ the last time is there at once, with its age, and pale until it has been checked
 - **Topic** groups by what the sites' own headings and links say, such as a league, films or channels; **Page** by saved page. The magnifying
   glass searches titles, topics and pages. A league stands under its sport when one of the pages says which that is
 - **Favorites** come first. **Add to favorites** (long press) offers a match itself, or one of its teams wherever it plays. Any other word
-  works too, such as a league: search for it and tap the star, or **⋮ > Favorites**, where all of them are
+  works too, such as a league: search for it and tap the star, or **⋮ > Favorite teams**, where all of them are
 - **Hide today** and **Hide for good** (long press) put something away, also a page. Today ends at 5 in the morning. The line **2 hidden** at the
   end has them all; a tap shows one again
 - **Soon** has what begins in the next twelve hours, with the time on your clock. Only where a page gives the time in a way that cannot be

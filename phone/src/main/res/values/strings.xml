@@ -103,6 +103,7 @@
     <string name="not_on_top">Remove from favorites</string>
     <string name="add_word">Add “%s” to favorites</string>
     <string name="remove_word">Remove “%s” from favorites</string>
+    <string name="favourite_teams">Favorite teams</string>
     <string name="word_hint">Team or word</string>
     <string name="hide_today">Hide today</string>
     <string name="hide">Hide for good</string>

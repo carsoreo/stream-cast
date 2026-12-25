@@ -322,7 +322,7 @@ final class NowList implements Rounds.Phone, Rounds.Eyes, Tries.Memory {
         why.setText(none ? R.string.no_network : R.string.mobile_data);
         anyway.setVisibility(none ? View.GONE : View.VISIBLE);
         empty.setText(saved.pages.isEmpty() ? R.string.nothing_saved : searching ? R.string.not_found : rounds.busy() && may ? R.string.checking : R.string.nothing_on);
-        empty.setVisibility(entries.isEmpty() && !soon && (lines.isEmpty() || !allShown && !hiddenShown) ? View.VISIBLE : View.GONE);
+        empty.setVisibility(entries.isEmpty() && !soon && (searching || lines.isEmpty() || !allShown && !hiddenShown) ? View.VISIBLE : View.GONE);
         if (SystemClock.elapsedRealtime() - keptAt < KEEP_MS) return;
         keptAt = SystemClock.elapsedRealtime();
         store.keepOnNow();

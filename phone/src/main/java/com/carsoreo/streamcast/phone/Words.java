@@ -35,7 +35,7 @@ final class Words {
             return true;
         });
         fill();
-        new AlertDialog.Builder(activity).setTitle(R.string.favourites).setView(all).setPositiveButton(R.string.close, null).show();
+        new AlertDialog.Builder(activity).setTitle(R.string.favourite_teams).setView(all).setPositiveButton(R.string.close, null).show();
     }
 
     private void add(EditText field) {
