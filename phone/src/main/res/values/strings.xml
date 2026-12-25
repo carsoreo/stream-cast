@@ -80,9 +80,9 @@
     <string name="video">Video</string>
     <string name="lines">%dp</string>
     <string name="now">now</string>
-    <string name="minutes">%d min</string>
-    <string name="hours">%d h</string>
-    <string name="days">%d d</string>
+    <string name="minutes">%d\u00A0min</string>
+    <string name="hours">%d\u00A0h</string>
+    <string name="days">%d\u00A0d</string>
     <string name="favourites">Favorites</string>
     <string name="matches">Matches</string>
     <string name="channels">Channels</string>

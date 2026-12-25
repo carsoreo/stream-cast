@@ -124,8 +124,8 @@ public class NowListTest {
     public void whatIsKnownIsThereAtOnce() throws IOException {
         start();
         assertEquals(View.VISIBLE, activity.findViewById(R.id.now_list).getVisibility());
-        assertEquals("[[Films], The Long Clip | Video  ·  1080p  ·  4 min  ·  Films, [Football], Eastfield vs Westbrook | Live  ·  1 min  ·  Second page, "
-                + "Northtown - Southport | Live  ·  1080p  ·  now  ·  Sports today, Second page, [Ice Hockey], Lake Bears - River Wolves | Live  ·  720p  ·  2 h  ·  Sports today, "
+        assertEquals("[[Films], The Long Clip | Video  ·  1080p  ·  4\u00a0min  ·  Films, [Football], Eastfield vs Westbrook | Live  ·  1\u00a0min  ·  Second page, "
+                + "Northtown - Southport | Live  ·  1080p  ·  now  ·  Sports today, Second page, [Ice Hockey], Lake Bears - River Wolves | Live  ·  720p  ·  2\u00a0h  ·  Sports today, "
                 + "[Channels], Channel 5 | Live  ·  360p  ·  now  ·  Sports today]", lines().toString());
         assertEquals("5 streams", ((TextView) activity.findViewById(R.id.now_status)).getText().toString());
         draw("portrait");
