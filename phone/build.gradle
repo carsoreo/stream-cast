@@ -9,8 +9,8 @@ android {
     defaultConfig {
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName '1.1'
+        versionCode 5
+        versionName '1.2'
     }
 
     buildTypes {
@@ -18,7 +18,7 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            // Sideloaded, never published: signed with the debug key of the computer that builds it.
+            // The debug key of the computer that builds it. For a public download see the README.
             signingConfig signingConfigs.debug
         }
     }

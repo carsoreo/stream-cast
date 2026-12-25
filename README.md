@@ -79,7 +79,29 @@ and lists are the same on every page of a site. It also stops at the first strea
 150 pages in all. Of a very long page the first 60 links are checked, the others when tapped. Links to addresses at home, and those that
 log out or delete something, are never opened by themselves.
 
-The **star** has the saved pages. A tap on one opens its list right away; a long press opens only the page, renames or removes it.
+The **star** has the saved pages, in two tabs: what is **On now** on all of them, and the pages themselves under **Saved**. There, a tap on one
+opens its list right away; a long press opens only the page, renames or removes it.
+
+### On now
+
+With saved pages, the app starts here: every stream that plays right now on any of them, in one list. A tap plays it on the TV. What was found
+the last time is there at once, with its age, and pale until it has been checked again. The rest comes in as it is found.
+
+- **The same thing on several pages is one entry.** The page that worked last goes first. When the TV cannot play that one, the next page is
+  tried by itself, also with the phone's screen off. A long press shows them all, to choose one or to open the page
+- **Topic** groups by what the sites' own headings and links say, such as a league, films or channels; **Page** by saved page. The magnifying
+  glass searches titles, topics and pages. **Add to favorites** (long press) keeps something on top whenever it plays
+- Pages without a stream go into one line at the end. Look there for those that want a login or ask whether you are human: tap one to open it,
+  and do what it asks
+
+Two entries become one only when all that is known about them fits: the names of both sides, or a title of at least three words that say
+something, and nothing against it, such as another sport, "Women", "U19", "Highlights", another length, or another time on the same page. When
+in doubt they stay apart, so the same match may be there twice. The tests in `OnNowTest` have the rule and its examples.
+
+The app only looks while the list is on the screen: three pages at a time, two of one site. Pictures and videos are not loaded. What plays is
+checked again after five minutes, mostly without opening its page, a saved page after ten, and a link without a stream after twenty. After
+240 pages or 200 MB in ten minutes it waits for the next ten. On mobile data it waits until you tap **Check**, and it stops while the phone
+passes a stream on to the TV. **Reload** starts from the beginning.
 
 ### Advertising
 
@@ -118,7 +140,17 @@ adb install phone/build/outputs/apk/release/phone-release.apk
 adb install tv/build/outputs/apk/release/tv-release.apk
 ```
 
-Both are signed with the debug key of the computer that builds them.
+Both are signed with the debug key of the computer that builds them. That is fine for your own devices. For a download that others install,
+it is not: only this one computer can then build an update that installs over it, the password of such a key is known to everybody, and
+nobody can see from the signature who made the app. What that needs, once:
+
+1. A key of its own: `keytool -genkeypair -v -keystore streamcast.jks -alias streamcast -keyalg RSA -keysize 4096 -validity 10000`
+2. A copy of that file and its password in a safe place, never in the repository. Without them there are no more updates
+3. In both `build.gradle`, a `signingConfigs` entry that reads path and passwords from `~/.gradle/gradle.properties`, in place of
+   `signingConfigs.debug`
+4. The fingerprint next to the download: `apksigner verify --print-certs phone-release.apk`
+
+An app with another key does not install over one with the old key. It has to be removed first, and the saved pages and pairings go with it.
 
 | | Package | Android |
 |---|---|---|
@@ -132,6 +164,7 @@ Both are signed with the debug key of the computer that builds them.
 python tests/server/server.py            # once, makes the test clip; needs ffmpeg
 python -m unittest discover -s tests/server
 ./gradlew :link:test testReleaseUnitTest       # about five minutes
+./gradlew :phone:testReleaseUnitTest --tests '*NowListTest' -Dshots=/some/folder       # draws the list
 ```
 
 The Gradle tests start the test server themselves and are skipped without Python or the clip. In `tv/` the real ExoPlayer plays
@@ -154,6 +187,7 @@ cookie. Open `http://<computer>:8080` in the phone app.
 | Video tag without `.m3u8`, one quality missing, playlist that calls itself a style sheet | What other finders miss |
 | Ways to a player | Players that wait for a tap or two, sit in frames, or hide their playlist |
 | Hub | Links to all of these, some dead or protected ones, and one that leads past advertising to a stream three pages down |
+| Many sites | Forty hubs with the same matches and films, each in words of its own, for **On now**. Some links are dead, and every tenth site asks whether you are human |
 
 `--expires 60` lets links run out after a minute, `--refuse-with 410` changes what they answer then, `--window 3` makes the live
 window shorter. The server prints every request and why it was refused, without cookies or tokens.
@@ -226,6 +260,7 @@ with this `id` is no longer on) `closed` (the app would have to be on the screen
 - Five wrong codes lock pairing for a minute, then two, up to an hour. **Back** on the TV sends a code away, and no new one comes for a minute
 - Requests from pages in a browser are refused
 - What is on the TV is kept on the phone with its cookies, for twelve hours at most, until it is stopped
+- **On now** keeps titles and the addresses of pages on the phone, no streams and no cookies: live ones for twelve hours, videos for a week
 - Cookies only go to the host they are for, also after a redirect. Neither app writes to the system log; the phone's own report holds no cookies or keys
 - The relay on the phone has a secret address, runs only while it is needed, and passes on only the hosts that the stream names. Only the
   sites of the stream and its page get the browser's cookies
@@ -236,6 +271,7 @@ stream and the token.
 
 ## Not there yet
 
+- **On now** knows a topic only from headings that are headings in the page, and takes no notice of start times
 - Out of standby the app only opens when the TV keeps its network on; many have a setting for that
 - The list misses links that are not links but scripts, and lists in a frame of another site
 - Captions inside the picture (CEA-608) that a playlist does not mention are offered as soon as the first words have come
