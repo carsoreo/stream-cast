@@ -18,6 +18,8 @@ public final class Found {
         /** True for the playlist that lists the qualities, false for one quality, null when nobody looked inside. */
         public Boolean master;
         public long at;
+        /** Null until somebody has tried it. */
+        public StreamProbe.Facts facts;
         Map<String, String> headers;
         boolean byScript;
         private int number;
@@ -49,6 +51,8 @@ public final class Found {
     private final LinkedHashMap<String, Item> items = new LinkedHashMap<>();
     private final Map<String, Map<String, String>> hosts = new TreeMap<>();
     private int count;
+    /** Of the page, as its script says; empty until somebody has asked. */
+    public volatile String title = "";
 
     /** @param app the browser's package name, see {@link HeaderChoice#onlyThere} */
     public Found(String app) {

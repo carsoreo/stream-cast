@@ -23,7 +23,24 @@ public final class StreamProbe {
     private static final Pattern DURATION = Pattern.compile("#EXT-X-TARGETDURATION:\\s*(\\d{1,4})");
     private static final Pattern KEY = Pattern.compile("(?m)^#EXT-X-KEY:(.*)$");
     private static final Pattern URI = Pattern.compile("URI=\"([^\"]+)\"");
+    private static final Pattern LENGTH = Pattern.compile("#EXTINF:\\s*(\\d{1,6}(?:\\.\\d{1,9})?)");
+    private static final Pattern HEIGHT = Pattern.compile("RESOLUTION=\\d{1,5}x(\\d{1,5})");
+    private static final Pattern DASH_HEIGHT = Pattern.compile("\\sheight=[\"'](\\d{1,5})[\"']");
+    private static final Pattern DASH_LIVE = Pattern.compile("\\stype=[\"']dynamic[\"']");
+    private static final Pattern DASH_LENGTH = Pattern.compile("mediaPresentationDuration=[\"']PT(?:(\\d{1,4})H)?(?:(\\d{1,5})M)?(?:(\\d{1,6}(?:\\.\\d{1,9})?)S)?");
 
+    /** What a look at a stream has shown. */
+    public static final class Facts {
+        /** Null when it plays, else a few words. */
+        public String problem;
+        public boolean live;
+        /** Lines of the best picture, 0 when not known. */
+        public int height;
+        /** How long it is in milliseconds, 0 for a live one and when not known. */
+        public long ms;
+    }
+
+    private final Facts facts = new Facts();
     private final Stream stream;
     private final Fetch.Headers headers;
     private final BooleanSupplier stopped;
@@ -51,30 +68,53 @@ public final class StreamProbe {
         };
     }
 
-    /** Takes some seconds, for a live stream as long as a piece of it lasts. Not in the main thread. */
-    public static boolean plays(Stream stream, String page, BooleanSupplier stopped) {
-        return problem(stream, page, stopped) == null;
+    static boolean plays(Stream stream, String page, BooleanSupplier stopped) {
+        return look(stream, page, stopped).problem == null;
     }
 
-    /** Null when it plays, else a few words. */
-    public static String problem(Stream stream, String page, BooleanSupplier stopped) {
+    /** Takes some seconds, for a live stream as long as a piece of it lasts. Not in the main thread. */
+    public static Facts look(Stream stream, String page, BooleanSupplier stopped) {
         StreamProbe probe = new StreamProbe(stream, page, stopped);
+        probe.facts.problem = probe.problem();
+        return probe.facts;
+    }
+
+    private String problem() {
         try {
             switch (stream.kind) {
                 case HLS:
-                    return probe.hls(stream.url) ? null : probe.why;
+                    return hls(stream.url) ? null : why;
                 case DASH:
-                    String manifest = probe.text(stream.url).text;
-                    return !manifest.contains("MPD") ? "no manifest" : manifest.contains("ContentProtection") ? "protected" : null;
+                    return dash(text(stream.url).text);
                 default:
                     // Its address did not show that it is a list. The TV finds out in the same way.
-                    if (new String(probe.start(stream.url), java.nio.charset.StandardCharsets.ISO_8859_1).startsWith("#EXTM3U")) return probe.hls(stream.url) ? null : probe.why;
-                    return probe.isPicture(stream.url) ? null : "a page, no picture";
+                    if (new String(start(stream.url), java.nio.charset.StandardCharsets.ISO_8859_1).startsWith("#EXTM3U")) return hls(stream.url) ? null : why;
+                    return isPicture(stream.url) ? null : "a page, no picture";
             }
         } catch (IOException | RuntimeException e) {          // addresses in a playlist can be anything
             String said = e.getMessage();
             return said != null && said.startsWith("status ") ? said : e.getClass().getSimpleName();
         }
+    }
+
+    private String dash(String manifest) {
+        if (!manifest.contains("MPD")) return "no manifest";
+        if (manifest.contains("ContentProtection")) return "protected";
+        facts.live = DASH_LIVE.matcher(manifest).find();
+        facts.height = highest(DASH_HEIGHT, manifest);
+        Matcher m = DASH_LENGTH.matcher(manifest);
+        if (!facts.live && m.find()) facts.ms = Math.round((number(m.group(1)) * 3_600 + number(m.group(2)) * 60 + number(m.group(3))) * 1_000);
+        return null;
+    }
+
+    private static double number(String text) {
+        return text == null ? 0 : Double.parseDouble(text);
+    }
+
+    private static int highest(Pattern height, String text) {
+        int most = 0;
+        for (Matcher m = height.matcher(text); m.find(); ) most = Math.max(most, Integer.parseInt(m.group(1)));
+        return most;
     }
 
     private static final class Text {
@@ -85,6 +125,7 @@ public final class StreamProbe {
     private boolean hls(String url) throws IOException {
         Text list = text(url);
         if (!Playlist.isMaster(list.text)) return segments(list);
+        facts.height = highest(HEIGHT, list.text);
         int tried = 0;
         for (String quality : links(list)) {
             if (tried++ == QUALITIES) break;
@@ -106,6 +147,10 @@ public final class StreamProbe {
         List<String> pieces = links(list);
         if (pieces.isEmpty()) return false;
         boolean whole = list.text.contains("#EXT-X-ENDLIST");
+        facts.live = !whole;
+        double length = 0;
+        for (Matcher m = LENGTH.matcher(list.text); whole && m.find(); ) length += Double.parseDouble(m.group(1));
+        facts.ms = Math.round(length * 1_000);
         // The first of a live stream may be gone the next moment.
         if (!isPicture(pieces.get(whole ? 0 : pieces.size() - 1))) return false;
         return whole || goesOn(list, pieces);

@@ -19,10 +19,13 @@ public final class PageLinks {
     public static final class Link {
         public final String url;
         public final String name;
+        /** The words above it and its neighbours, empty when there are none. */
+        public final String heading;
 
-        Link(String url, String name) {
+        Link(String url, String name, String heading) {
             this.url = url;
             this.name = name;
+            this.heading = heading;
         }
     }
 
@@ -42,6 +45,7 @@ public final class PageLinks {
 
     /** Where they were found. */
     public final String page;
+    public final String title;
     /** Those worth a look. */
     public final List<Link> links;
     /** The addresses of all, menus and the like too. */
@@ -52,8 +56,9 @@ public final class PageLinks {
     /** The links are opened by themselves: none may do something. */
     private static final String DOES_SOMETHING = "(?i).*[?&][^=&]*=(log-?out|sign-?out|delete|remove|unsubscribe|vote|buy)(&.*)?";
 
-    private PageLinks(String page, List<Link> links, Set<String> all, boolean player) {
+    private PageLinks(String page, String title, List<Link> links, Set<String> all, boolean player) {
         this.page = page;
+        this.title = title;
         this.links = links;
         this.all = all;
         this.player = player;
@@ -61,19 +66,20 @@ public final class PageLinks {
 
     /**
      * @param from   the address of the page they are in, null when it can be any
-     * @param script what assets/links.js answers: {"page": …, "player": true, "links": [{"url": …, "name": …, "menu": true}, …]}
+     * @param script what assets/links.js answers: {"page": …, "title": …, "player": true, "links": [{"url": …, "name": …, "heading": …, "menu": true}, …]}
      * @param unwanted addresses to leave out, advertising for example
      * @return none when the answer comes from another page: the browser was still at the one before
      */
     public static PageLinks of(String from, String script, Predicate<String> unwanted) {
-        String page = "";
+        String page = "", title = "";
         Set<String> urls = new HashSet<>();
         boolean player = false;
         Map<String, Link> inPage = new LinkedHashMap<>(), inMenus = new LinkedHashMap<>();
         try {
             JSONObject answer = new JSONObject(script);
             page = answer.getString("page");
-            if (from != null && !samePage(from, page)) return new PageLinks(from, List.of(), Set.of(), true);
+            if (from != null && !samePage(from, page)) return new PageLinks(from, "", List.of(), Set.of(), true);
+            title = name(answer.optString("title"));
             player = answer.optBoolean("player");
             JSONArray all = answer.getJSONArray("links");
             for (int i = 0; i < all.length(); i++) {
@@ -86,18 +92,18 @@ public final class PageLinks {
                 Map<String, Link> to = one.optBoolean("menu") ? inMenus : inPage;
                 // A picture and a title often lead to the same page.
                 Link there = to.get(url);
-                if (there == null || name.length() > there.name.length()) to.put(url, new Link(url, name));
+                if (there == null || name.length() > there.name.length()) to.put(url, new Link(url, name, name(one.optString("heading"))));
             }
         } catch (JSONException e) {
-            return new PageLinks(String.valueOf(from), List.of(), Set.of(), true);
+            return new PageLinks(String.valueOf(from), "", List.of(), Set.of(), true);
         }
         if (inPage.size() < FEW) for (Map.Entry<String, Link> link : inMenus.entrySet()) inPage.putIfAbsent(link.getKey(), link.getValue());
         List<Link> links = new ArrayList<>();
         for (Link link : inPage.values()) {
             if (links.size() == MOST) break;
-            links.add(link.name.isEmpty() ? new Link(link.url, fromAddress(link.url)) : link);
+            links.add(link.name.isEmpty() ? new Link(link.url, fromAddress(link.url), link.heading) : link);
         }
-        return new PageLinks(page, links, urls, player);
+        return new PageLinks(page, title, links, urls, player);
     }
 
     /** Whether two addresses are one page. */
