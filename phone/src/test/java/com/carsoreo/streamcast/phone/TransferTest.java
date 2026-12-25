@@ -123,6 +123,11 @@ public class TransferTest {
         activity.onActivityResult(22, Activity.RESULT_OK, new Intent().setData(Uri.parse("content://nobody.example/1")));
         settle();
         assertEquals("Not a Stream Cast file", ShadowToast.getTextOfLatestToast());
+        for (String deep : new String[]{"{\"app\": \"Stream Cast\", \"pages\": " + "[".repeat(900_000), "{\"a\":".repeat(200_000)}) {
+            ShadowToast.reset();
+            open(deep);
+            assertEquals("Not a Stream Cast file", ShadowToast.getTextOfLatestToast());
+        }
         assertEquals(3, store.saved().pages.size());
     }
 

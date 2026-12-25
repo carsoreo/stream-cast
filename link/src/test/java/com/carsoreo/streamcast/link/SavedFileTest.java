@@ -93,6 +93,13 @@ public class SavedFileTest {
         assertEquals(Set.of("https://a.example/"), file.pages.keySet());
         assertEquals("a.example", file.pages.get("https://a.example/"));
         assertTrue(file.favourites.contains("a / b # "));
+        file = SavedFile.parse("{\"app\": \"Stream Cast\", \"pages\": [{\"url\": \"https://a.example/\", \"name\": \"\\u202emoc.elpmaxe\\nSecond\\u2066\"}, {\"url\": \"https://b.example/" + "a/".repeat(5_000)
+                + "\"}], \"words\": [\"!!!\", \"\\u202eRiver\", \"" + "long ".repeat(20) + "\"]}");
+        assertEquals("one line, in the order in which it is written", Map.of("https://a.example/", "moc.elpmaxe Second"), file.pages);
+        assertEquals("only what can be a word in the list", 1, file.words.size());
+        Marks marks = OnNow.parse(null, 0).marks;
+        file.into(marks);
+        assertEquals(List.of("River"), marks.words());
         StringBuilder many = new StringBuilder("{\"app\": \"Stream Cast\", \"pages\": [");
         for (int i = 0; i < 2_000; i++) many.append("{\"url\": \"https://a.example/").append(i).append("\"},");
         assertEquals(500, SavedFile.parse(many + "]}").pages.size());

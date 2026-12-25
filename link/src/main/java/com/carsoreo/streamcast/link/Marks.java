@@ -105,10 +105,13 @@ public final class Marks {
 
     /** @return false when there is no word in it, or it is there already */
     public boolean add(String word) {
-        String letters = Title.withoutClub(word), shown = word.trim();
-        if (letters.isEmpty() || shown.length() > LONGEST_WORD || words.size() >= MOST || words.putIfAbsent(letters, shown) != null) return false;
+        if (!isWord(word) || words.size() >= MOST || words.putIfAbsent(Title.withoutClub(word), word.trim()) != null) return false;
         changed.run();
         return true;
+    }
+
+    static boolean isWord(String word) {
+        return word.trim().length() <= LONGEST_WORD && !Title.withoutClub(word).isEmpty();
     }
 
     public void remove(String word) {

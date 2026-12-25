@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * The saved pages and favorites as a file, for another phone or for the app under another key. People pass such files on: no cookies, no
@@ -18,7 +19,9 @@ public final class SavedFile {
 
     private static final String APP = "Stream Cast";
     private static final int FORMAT = 1;
-    private static final int MOST = 500, LONGEST = 200;
+    private static final int MOST = 500, LONGEST = 200, LONGEST_ADDRESS = 4_000;
+    /** What would break the line, or turn the words around it: then a page could show another address than its own. */
+    private static final Pattern NOT_SHOWN = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+");
     /** Nobody has more to say than that. */
     public static final int MOST_BYTES = 1 << 20;
 
@@ -54,21 +57,23 @@ public final class SavedFile {
                 if (one != null) file.page(one.optString("url"), one.optString("name"));
             }
             for (int i = 0; favourites != null && i < favourites.length(); i++) add(favourites.optString(i), file.favourites);
-            for (int i = 0; words != null && i < words.length(); i++) add(words.optString(i), file.words);
-        } catch (JSONException e) {
+            for (int i = 0; words != null && i < words.length(); i++) if (Marks.isWord(words.optString(i))) add(words.optString(i), file.words);
+        } catch (JSONException | StackOverflowError e) {          // Android goes as deep as the file does
             return null;
         }
         return file;
     }
 
     private void page(String url, String name) {
-        String clean = PublicAddress.of(url), shown = PublicAddress.mayBeSeen(name) ? name.trim() : "";
+        name = NOT_SHOWN.matcher(name).replaceAll(" ").trim();
+        String clean = url.length() > LONGEST_ADDRESS ? null : PublicAddress.of(url), shown = PublicAddress.mayBeSeen(name) ? name : "";
         if (shown.length() > LONGEST) shown = shown.substring(0, LONGEST);
         if (clean == null || pages.size() >= MOST) leftOut.add(name.isEmpty() ? Urls.host(url) : name);
         else if (pages.putIfAbsent(clean, shown.isEmpty() ? Urls.host(clean) : shown) == null && !clean.equals(url)) shortened.add(name);
     }
 
-    private static void add(String one, List<String> to) {
+    private static void add(String said, List<String> to) {
+        String one = NOT_SHOWN.matcher(said).replaceAll(" ");
         boolean fits = !one.trim().isEmpty() && one.length() <= LONGEST && to.size() < MOST && !to.contains(one);
         if (fits && PublicAddress.mayBeSeen(one) && !Marks.isAtHome(one)) to.add(one);
     }
